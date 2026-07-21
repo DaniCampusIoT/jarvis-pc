@@ -1,0 +1,9 @@
+﻿{
+  "bloc de notas": "C:\\Windows\\System32\\notepad.exe",
+  "calculadora": "C:\\Windows\\System32\\calc.exe",
+  "explorador": "C:\\Windows\\explorer.exe",
+  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "spotify": "C:\\Users\\TU_USUARIO\\AppData\\Roaming\\Spotify\\Spotify.exe",
+  "discord": "C:\\Users\\TU_USUARIO\\AppData\\Local\\Discord\\Update.exe",
+  "vs code": "C:\\Users\\TU_USUARIO\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"
+}

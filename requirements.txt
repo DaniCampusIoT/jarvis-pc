@@ -1,0 +1,8 @@
+clap-detector
+sounddevice
+vosk
+pyttsx3
+faster-whisper
+soundfile
+spotipy
+python-dotenv

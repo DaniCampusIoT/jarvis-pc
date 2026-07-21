@@ -1,0 +1,37 @@
+﻿# Secretos, claves y tokens
+.env
+.env.*
+!.env.example
+.spotify_cache
+*.token
+*.key
+*.pem
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Modelos de voz grandes y descargables
+models/
+
+# Datos locales, registros y audio temporal
+logs/
+*.log
+*.wav
+
+# Python generado
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Herramientas y editores
+.vscode/
+.idea/
+*.code-workspace
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+apps.local.json
