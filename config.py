@@ -10,12 +10,17 @@ VOSK_MODEL_PATH = MODELS_DIR / "vosk-model-small-es-0.42"
 INPUT_DEVICE = None
 SAMPLE_RATE = 16000
 
-
 # Orden después de despertar a Jarvis
-COMMAND_SECONDS = 7
+COMMAND_SECONDS = 10  # límite máximo de grabación en segundos
+
+# VAD manual: parámetros de detección de silencio
+# RMS mínimo para considerar que hay voz (PCM int16, rango 0-32768).
+# Ajusta SILENCE_RMS_THRESHOLD si corta antes de tiempo (sube) o
+# no corta (baja). Valor típico para micrófono de portátil: 200-500.
+SILENCE_RMS_THRESHOLD = 300
+SILENCE_SECONDS = 1.2   # segundos de silencio para dar la orden por terminada
 
 # Palabras de activación.
-# Prueba principalmente “oye Jarvis”.
 WAKE_WORDS = (
     "jarvis",
     "oye jarvis",

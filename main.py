@@ -1,78 +1,72 @@
 import logging
 import time
+from pathlib import Path
 
-from config import (
-    LOG_FILE,
-    LOGS_DIR,
-    WAKE_WORD_COOLDOWN_SECONDS,
-)
+from config import LOG_FILE, LOGS_DIR, WAKE_WORD_COOLDOWN_SECONDS
 from intent import ejecutar_orden
 from speech import esperar_palabra_activacion, escuchar_orden, hablar
+from system_actions import registrar_callback_timer
 
 
-def configurar_logs() -> None:
-    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+# ─── Logging ──────────────────────────────────────────────────────
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    handlers=[
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s | %(levelname)s | %(message)s",
-        handlers=[
-            logging.FileHandler(LOG_FILE, encoding="utf-8"),
-            logging.StreamHandler(),
-        ],
-    )
 
-
-def activar_asistente() -> bool:
-    """
-    Escucha y ejecuta una orden.
-    Devuelve True únicamente si el usuario pide apagar Jarvis.
-    """
-    hablar("Sí, carri.")
-
-    texto = escuchar_orden()
-
-    if not texto:
-        hablar("No te he entendido.")
-        return False
-
-    logging.info("Usuario: %s", texto)
-
-    respuesta, apagar = ejecutar_orden(texto)
-    hablar(respuesta)
-
-    return apagar
+def _timer_disparado(mensaje: str) -> None:
+    """Callback invocado por system_actions cuando un temporizador termina."""
+    hablar(mensaje)
 
 
 def main() -> None:
-    configurar_logs()
     logging.info("Iniciando Jarvis por voz.")
-
     hablar("Jarvis iniciado. Di oye Jarvis cuando me necesites.")
 
-    try:
-        while True:
+    registrar_callback_timer(_timer_disparado)
+
+    ultimo_comando = 0.0
+
+    while True:
+        try:
             detectado = esperar_palabra_activacion()
 
             if not detectado:
-                time.sleep(1)
                 continue
 
-            if activar_asistente():
+            ahora = time.monotonic()
+            if ahora - ultimo_comando < WAKE_WORD_COOLDOWN_SECONDS:
+                continue
+
+            hablar("Sí, carri.")
+            texto = escuchar_orden()
+
+            if not texto:
+                hablar("No te he escuchado. Inténtalo de nuevo.")
+                continue
+
+            logging.info("Usuario: %s", texto)
+            respuesta, salir = ejecutar_orden(texto)
+            hablar(respuesta)
+            ultimo_comando = time.monotonic()
+
+            if salir:
+                logging.info("Jarvis finalizado.")
                 break
 
-            # Evita que su propia respuesta active Jarvis inmediatamente.
-            time.sleep(WAKE_WORD_COOLDOWN_SECONDS)
-
-    except KeyboardInterrupt:
-        logging.info("Jarvis detenido desde el teclado.")
-
-    except Exception as error:
-        logging.exception("Error no controlado: %s", error)
-        hablar("Ha ocurrido un error inesperado.")
-
-    finally:
-        logging.info("Jarvis finalizado.")
+        except KeyboardInterrupt:
+            hablar("Hasta luego, carri.")
+            logging.info("Jarvis interrumpido por el usuario.")
+            break
+        except Exception as error:
+            logging.exception("Error no controlado: %s", error)
+            hablar("Ha ocurrido un error inesperado.")
 
 
 if __name__ == "__main__":
