@@ -1,8 +1,8 @@
-clap-detector
-sounddevice
 vosk
-pyttsx3
 faster-whisper
-soundfile
+sounddevice
+pyttsx3
 spotipy
 python-dotenv
+numpy
+psutil
