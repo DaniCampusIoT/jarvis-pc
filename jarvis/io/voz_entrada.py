@@ -1,0 +1,223 @@
+"""
+Entrada por voz.
+
+Un único hilo es dueño del micrófono:
+
+  1. Espera la palabra de activación con Vosk (ligero, offline, gramática
+     cerrada) — o una pulsación del atajo "escuchar" (push-to-talk).
+  2. Graba la orden hasta detectar silencio (VAD por energía).
+  3. Transcribe con faster-whisper (multilingüe, offline).
+  4. Entrega el texto al asistente.
+
+Todas las dependencias pesadas son opcionales: si falta Vosk solo
+funciona el push-to-talk; si falta Whisper se desactiva la voz.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import threading
+import time
+import wave
+from pathlib import Path
+from typing import Callable
+
+
+class EntradaVoz:
+    def __init__(self, ajustes, voz_salida, al_recibir: Callable[[str, str], None], al_activar: Callable[[], None]):
+        self.aj = ajustes
+        self.tts = voz_salida
+        self.al_recibir = al_recibir
+        self.al_activar = al_activar
+        self.forzar = threading.Event()
+        self.seguimiento_hasta = 0.0
+        self._parar = threading.Event()
+        self._cola: queue.Queue[bytes] = queue.Queue()
+        self._vosk = None
+        self._whisper = None
+        self._hilo: threading.Thread | None = None
+        self.sr = int(self.aj.get("voz.sample_rate", 16000))
+        self.disponible = False
+        self.wake_disponible = False
+
+    # ── carga de modelos ──────────────────────────────────────────
+    def preparar(self) -> bool:
+        try:
+            import sounddevice  # noqa: F401
+            from faster_whisper import WhisperModel
+        except ImportError as error:
+            logging.warning("Voz desactivada: falta %s. Usa el teclado.", error.name)
+            return False
+
+        logging.info("Cargando Whisper (%s). La primera vez se descarga.", self.aj.get("voz.whisper_modelo"))
+        try:
+            self._whisper = WhisperModel(
+                self.aj.get("voz.whisper_modelo", "small"),
+                device=self.aj.get("voz.whisper_device", "cpu"),
+                compute_type=self.aj.get("voz.whisper_compute", "int8"),
+            )
+        except Exception as error:
+            logging.error("No se pudo cargar Whisper: %s", error)
+            return False
+
+        ruta = self.aj.ruta(self.aj.get("voz.vosk_modelo"))
+        try:
+            from vosk import Model, SetLogLevel
+
+            SetLogLevel(-1)
+            if ruta.exists():
+                self._vosk = Model(str(ruta))
+                self.wake_disponible = True
+            else:
+                logging.warning("Sin modelo Vosk en %s: solo push-to-talk.", ruta)
+        except ImportError:
+            logging.warning("Vosk no instalado: solo push-to-talk.")
+        self.disponible = True
+        return True
+
+    def iniciar(self) -> None:
+        if not self.disponible:
+            return
+        self._hilo = threading.Thread(target=self._bucle, name="voz", daemon=True)
+        self._hilo.start()
+
+    def detener(self) -> None:
+        self._parar.set()
+        self.forzar.set()
+
+    def escuchar_ya(self) -> None:
+        """Push-to-talk: salta la palabra de activación."""
+        self.forzar.set()
+
+    def abrir_seguimiento(self) -> None:
+        segundos = float(self.aj.get("voz.seguimiento_segundos", 0) or 0)
+        if segundos > 0:
+            self.seguimiento_hasta = time.monotonic() + segundos
+
+    # ── micrófono ─────────────────────────────────────────────────
+    def _callback(self, indata, frames, time_info, status):
+        if status:
+            logging.debug("Micrófono: %s", status)
+        if self.tts.hablando.is_set():
+            return  # ignora la propia voz de Jarvis
+        self._cola.put(bytes(indata))
+
+    def _vaciar(self) -> None:
+        while not self._cola.empty():
+            try:
+                self._cola.get_nowait()
+            except queue.Empty:
+                break
+
+    def _bucle(self) -> None:
+        import sounddevice as sd
+
+        bloque = int(self.sr * 0.1)
+        while not self._parar.is_set():
+            try:
+                with sd.RawInputStream(
+                    samplerate=self.sr,
+                    blocksize=bloque,
+                    device=self.aj.get("voz.dispositivo_entrada"),
+                    dtype="int16",
+                    channels=1,
+                    callback=self._callback,
+                ):
+                    while not self._parar.is_set():
+                        origen = self._esperar_activacion()
+                        if origen is None:
+                            continue
+                        self.al_activar()
+                        self.tts.esperar(timeout=5)
+                        texto = self._grabar_y_transcribir()
+                        if texto:
+                            self.al_recibir(texto, origen)
+                        cooldown = float(self.aj.get("voz.cooldown_segundos", 2))
+                        time.sleep(cooldown if not self.seguimiento_hasta else 0)
+            except Exception as error:
+                logging.exception("Error de micrófono: %s. Reintento en 5 s.", error)
+                time.sleep(5)
+
+    def _esperar_activacion(self) -> str | None:
+        """Devuelve 'voz', 'atajo' o 'seguimiento' cuando hay que escuchar."""
+        self._vaciar()
+        palabras = [p.lower() for p in self.aj.get("voz.palabras_activacion", ["jarvis"])]
+        reconocedor = None
+        if self._vosk is not None:
+            from vosk import KaldiRecognizer
+
+            gramatica = json.dumps([*palabras, "[unk]"], ensure_ascii=False)
+            reconocedor = KaldiRecognizer(self._vosk, self.sr, gramatica)
+
+        while not self._parar.is_set():
+            if self.forzar.is_set():
+                self.forzar.clear()
+                return "atajo"
+            if self.seguimiento_hasta and time.monotonic() < self.seguimiento_hasta:
+                self.seguimiento_hasta = 0.0
+                self.tts.esperar(timeout=10)
+                return "seguimiento"
+            try:
+                datos = self._cola.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if reconocedor is None:
+                continue
+            if reconocedor.AcceptWaveform(datos):
+                texto = json.loads(reconocedor.Result()).get("text", "")
+            else:
+                texto = json.loads(reconocedor.PartialResult()).get("partial", "")
+            if any(p in texto for p in palabras):
+                logging.info("Activación detectada: %s", texto)
+                return "voz"
+        return None
+
+    def _grabar(self) -> list[bytes]:
+        import numpy as np
+
+        umbral = float(self.aj.get("voz.umbral_silencio_rms", 300))
+        silencio = float(self.aj.get("voz.segundos_silencio", 1.2))
+        maximo = float(self.aj.get("voz.max_segundos_orden", 10))
+        bloques: list[bytes] = []
+        voz = False
+        inicio = ultimo = time.monotonic()
+        self._vaciar()
+        while time.monotonic() - inicio < maximo and not self._parar.is_set():
+            try:
+                datos = self._cola.get(timeout=0.15)
+            except queue.Empty:
+                continue
+            bloques.append(datos)
+            muestras = np.frombuffer(datos, dtype=np.int16).astype(np.float32)
+            rms = float(np.sqrt(np.mean(muestras**2))) if muestras.size else 0.0
+            if rms >= umbral:
+                voz, ultimo = True, time.monotonic()
+            elif voz and time.monotonic() - ultimo >= silencio:
+                break
+            elif not voz and time.monotonic() - inicio > 5:
+                break  # nadie habló
+        return bloques if voz else []
+
+    def _grabar_y_transcribir(self) -> str:
+        bloques = self._grabar()
+        if not bloques:
+            return ""
+        ruta = self.aj.ruta("logs") / "ultima_orden.wav"
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(ruta), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(self.sr)
+            f.writeframes(b"".join(bloques))
+        try:
+            segmentos, info = self._whisper.transcribe(
+                str(ruta), beam_size=5, vad_filter=True, condition_on_previous_text=False
+            )
+            texto = " ".join(s.text.strip() for s in segmentos).strip()
+            logging.info("Whisper [%s %.2f]: %s", info.language, info.language_probability, texto)
+            return texto
+        except Exception as error:
+            logging.exception("Error transcribiendo: %s", error)
+            return ""

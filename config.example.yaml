@@ -1,0 +1,42 @@
+# Copia este archivo como config.yaml y cambia solo lo que necesites.
+# Todo lo que no pongas usa el valor por defecto (jarvis/settings.py).
+
+nombre_usuario: carri
+
+voz:
+  activada: true
+  vosk_modelo: models/vosk-model-small-es-0.42
+  palabras_activacion: [jarvis, oye jarvis, hey jarvis]
+  whisper_modelo: small        # tiny | base | small | medium | large-v3
+  whisper_device: cpu          # cuda si tienes GPU NVIDIA
+  umbral_silencio_rms: 300     # sube si corta antes de tiempo, baja si no corta
+  seguimiento_segundos: 6      # tras responder, escucha sin "oye Jarvis" (0 = no)
+
+atajos:
+  escuchar: "<ctrl>+<alt>+j"   # push-to-talk
+  escribir: "<ctrl>+<alt>+k"   # caja de texto
+  silenciar: "<ctrl>+<alt>+m"
+
+ia:
+  proveedor: anthropic         # anthropic | ollama | ninguno
+  anthropic_modelo: claude-opus-5-6
+  anthropic_esfuerzo: low      # low (rápido) ... high (piensa más)
+  # Para IA 100% local y privada:
+  # proveedor: ollama
+  # ollama_modelo: qwen2.5:7b
+
+habitos:
+  activado: true
+  sugerencias_proactivas: true
+  canal_sugerencias: notificacion   # notificacion | voz | ambos
+
+seguridad:
+  permitir_shell: false        # si true, la IA puede proponer comandos de terminal (siempre con confirmación)
+  retraso_apagado_segundos: 30
+
+clima:
+  ciudad: Sevilla
+
+api:
+  activada: true
+  puerto: 8765

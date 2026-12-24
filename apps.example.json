@@ -1,9 +1,9 @@
-﻿{
+{
+  "_comentario": "Copia como apps.json. Alias propios → ejecutable, acceso directo, .desktop o URL. Las apps instaladas se detectan solas; esto es solo para alias o rutas especiales.",
+  "editor": "C:\\Users\\TU_USUARIO\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
   "bloc de notas": "C:\\Windows\\System32\\notepad.exe",
   "calculadora": "C:\\Windows\\System32\\calc.exe",
-  "explorador": "C:\\Windows\\explorer.exe",
-  "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "spotify": "C:\\Users\\TU_USUARIO\\AppData\\Roaming\\Spotify\\Spotify.exe",
-  "discord": "C:\\Users\\TU_USUARIO\\AppData\\Local\\Discord\\Update.exe",
-  "vs code": "C:\\Users\\TU_USUARIO\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"
+  "correo": "https://mail.google.com",
+  "terminal": "gnome-terminal",
+  "navegador": "firefox"
 }

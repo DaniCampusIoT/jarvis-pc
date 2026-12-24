@@ -35,3 +35,11 @@ Thumbs.db
 Desktop.ini
 
 apps.local.json
+
+# Configuración y datos personales de Jarvis
+config.yaml
+rutinas.yaml
+apps.json
+data/
+plugins/*
+!plugins/ejemplo_plugin.py

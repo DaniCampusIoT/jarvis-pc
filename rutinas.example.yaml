@@ -1,0 +1,35 @@
+# Copia como rutinas.yaml. Las órdenes son frases normales, igual que las dirías.
+
+rutinas:
+  modo trabajo:
+    frases: [modo trabajo, a trabajar, hora de currar]
+    ordenes:
+      - abre vs code
+      - pon música de lofi
+      - volumen al 30
+      - qué tareas tengo
+
+  buenos dias:
+    frases: [buenos dias jarvis, empieza el dia]
+    ordenes:
+      - qué tiempo hace
+      - qué recordatorios tengo
+      - noticias
+
+  modo descanso:
+    frases: [modo descanso, me voy a descansar]
+    ordenes:
+      - pausa
+      - bloquea el pc
+
+automatizaciones:
+  - nombre: Arranque de la mañana
+    hora: "08:30"
+    dias: laborables          # todos | laborables | fin de semana | [lunes, miercoles]
+    rutina: buenos dias
+
+  - nombre: Recordar descanso
+    hora: "13:30"
+    dias: laborables
+    ordenes:
+      - recuérdame en 1 minuto levantarte y estirar

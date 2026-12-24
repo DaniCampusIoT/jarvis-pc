@@ -1,0 +1,78 @@
+"""Control multimedia genérico (cualquier reproductor) y Spotify."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+from ..core.comandos import comando
+
+
+@comando(
+    "control_multimedia", "Controla el reproductor activo: pausar/reanudar, siguiente o anterior.",
+    parametros={"accion": {"type": "string", "enum": ["play_pause", "siguiente", "anterior"]}},
+    patrones=[
+        r"(?P<accion>pausa|pausar|para la musica|continua|reanuda|play|sigue)( la musica| la cancion)?",
+        r"(?P<accion>siguiente|pasa|salta)( cancion| tema| esta)?",
+        r"(?P<accion>anterior|atras)( cancion| tema)?",
+    ],
+    categoria="multimedia", ejemplos=["pausa", "siguiente canción"], prioridad=65,
+)
+def control_multimedia(ctx, accion: str):
+    mapa = {"siguiente": "siguiente", "pasa": "siguiente", "salta": "siguiente", "anterior": "anterior", "atras": "anterior"}
+    accion = mapa.get(accion, "play_pause" if accion not in {"siguiente", "anterior"} else accion)
+    ctx.plataforma.multimedia(accion)
+    return {"play_pause": "Hecho.", "siguiente": "Siguiente.", "anterior": "Anterior."}[accion]
+
+
+def _spotify(ctx):
+    import spotipy
+    from spotipy.oauth2 import SpotifyOAuth
+
+    if not all(os.getenv(v) for v in ("SPOTIPY_CLIENT_ID", "SPOTIPY_CLIENT_SECRET", "SPOTIPY_REDIRECT_URI")):
+        raise RuntimeError("Faltan las credenciales de Spotify en el archivo .env.")
+    return spotipy.Spotify(
+        auth_manager=SpotifyOAuth(
+            scope="user-read-playback-state user-modify-playback-state",
+            cache_path=str(ctx.aj.ruta("datos") / ".spotify_cache"),
+            open_browser=True,
+        )
+    )
+
+
+@comando(
+    "spotify", "Busca y reproduce en Spotify una canción, artista, álbum o playlist.",
+    parametros={
+        "consulta": "Qué reproducir",
+        "tipo": {"type": "string", "enum": ["track", "artist", "album", "playlist"], "description": "Tipo de búsqueda"},
+    },
+    patrones=[
+        r"(reproduce|reproducir|ponme|pon|escucha|play) (la )?(?P<tipo>playlist|lista) (?P<consulta>.+)",
+        r"(reproduce|reproducir|ponme|pon|escucha|play) (?P<tipo>musica de|algo de|canciones de) (?P<consulta>.+)",
+        r"(reproduce|reproducir|ponme|pon|escucha|play) (?P<consulta>.+?)( en spotify)?",
+    ],
+    categoria="multimedia", ejemplos=["pon música de Queen", "reproduce Bohemian Rhapsody"], prioridad=20,
+)
+def spotify(ctx, consulta: str, tipo: str = ""):
+    tipo = {"lista": "playlist", "musica de": "artist", "algo de": "artist", "canciones de": "artist"}.get(tipo, tipo or "track")
+    try:
+        sp = _spotify(ctx)
+        res = sp.search(q=consulta, type=tipo, limit=1, market=ctx.aj.get("spotify.mercado", "ES"))
+        items = res.get(f"{tipo}s", {}).get("items", [])
+        if not items:
+            return f"No he encontrado {consulta} en Spotify."
+        item = items[0]
+        dispositivos = sp.devices().get("devices", [])
+        activo = next((d for d in dispositivos if d["is_active"]), dispositivos[0] if dispositivos else None)
+        if activo is None:
+            ctx.plataforma.abrir_url("spotify:")
+            return "Abre Spotify y reproduce cualquier cosa una vez; después vuelve a pedírmelo."
+        if tipo == "track":
+            sp.start_playback(device_id=activo["id"], uris=[item["uri"]])
+            autores = ", ".join(a["name"] for a in item["artists"])
+            return f"Reproduciendo {item['name']}, de {autores}."
+        sp.start_playback(device_id=activo["id"], context_uri=item["uri"])
+        return f"Reproduciendo {item['name']}."
+    except Exception as error:
+        logging.exception("Spotify: %s", error)
+        return "No he podido controlar Spotify. Necesitas Premium, la app abierta y la autorización hecha."
