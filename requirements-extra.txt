@@ -1,0 +1,8 @@
+# Extras opcionales (bash scripts/instalar.sh --completo · scripts\instalar.ps1 -Completo)
+-r requirements.txt
+piper-tts             # voz neuronal offline (Piper)
+openwakeword          # palabra de activación neuronal ("hey jarvis" o modelo propio)
+resemblyzer           # verificación de tu voz para acciones sensibles (instala PyTorch)
+fastembed             # memoria semántica multilingüe (ONNX, sin PyTorch)
+icalendar             # calendario: eventos recurrentes
+recurring-ical-events

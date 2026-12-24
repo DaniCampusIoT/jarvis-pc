@@ -1,33 +1,260 @@
-﻿# Jarvis PC
+﻿# Jarvis PC 2.1
 
-Asistente de voz local para Windows.
+Asistente de escritorio **por voz y teclado** para **Windows y Linux** (macOS básico),
+con IA opcional, memoria persistente y aprendizaje de tus costumbres.
 
-## Funciones actuales
+- 🎙️ **Voz**: "Hey Jarvis" con openWakeWord (o Vosk), transcripción con Whisper y voz neuronal
+  con Piper, todo offline. Empieza a hablar mientras la IA aún está escribiendo.
+- ⌨️ **Teclado**: atajos globales — `Ctrl+Alt+J` habla sin palabra de activación,
+  `Ctrl+Alt+K` abre una cajita para escribir, `Ctrl+Alt+M` silencia — y consola interactiva.
+- 🧠 **IA**: Claude (con búsqueda web) o un modelo **100% local con Ollama**. La IA usa
+  todas las funciones de Jarvis como herramientas, así que entiendes lenguaje natural libre
+  ("que no se me olvide comprar leche", "ponme algo para concentrarme y baja el volumen").
+- 📈 **Aprende de ti** (todo en local): detecta costumbres por hora y día, secuencias
+  habituales ("después de abrir VS Code sueles poner música") y frases nuevas que la IA
+  resolvió, para responderlas después al instante y sin IA.
+- 🔁 **Rutinas y automatizaciones** en un YAML: "modo trabajo", "buenos días a las 8:30"...
+- 🔌 **Plugins**: suelta un `.py` en `plugins/` y tus comandos funcionan por voz, teclado e IA.
+- 🌐 **API local** (`127.0.0.1:8765`) para lanzar órdenes desde scripts, Stream Deck o atajos de Wayland.
+- 👁️ **Ve tu pantalla**: "¿qué pone aquí?", "resume esta página", "explícame este error".
+- 🧩 **Integraciones**: calendario (iCal de Google/Outlook), correo, Home Assistant y Telegram
+  para darle órdenes desde el móvil.
+- ⚡ **Disparadores por evento**: al conectar auriculares, abrir una app, bajar la batería, meter un USB...
+- 🤫 **Contexto**: detecta videollamadas (modo reunión) y juegos; o di "modo no molestar".
+- 🗂️ **Memoria semántica**: "¿qué te dije sobre el viaje?" busca por significado en notas y conversaciones.
+- 👥 **Perfiles** (trabajo/casa) con ajustes, rutinas, memoria y permisos propios.
+- 🖥️ **Bandeja del sistema y panel web** con historial, costumbres (automatízalas con un clic) y editor de rutinas.
+- 🔒 **Seguro**: apagar, reiniciar, cerrar programas, enviar correos o ejecutar comandos
+  siempre piden confirmación, también cuando lo propone la IA; y, si entrenas tu voz,
+  solo tu voz puede confirmarlo.
 
-- Activación con “Oye Jarvis”, “Hey Jarvis” o “Jarvis”
-- Transcripción multilingüe con Whisper
-- Apertura de aplicaciones autorizadas
-- Búsqueda web y YouTube
-- Búsqueda y reproducción en Spotify Desktop
-- Respuestas por voz con TTS local
+## Qué sabe hacer
 
-## Preparación
+| Área | Ejemplos |
+|---|---|
+| Básico | "qué hora es", "qué día es hoy", "repite", "modo silencio", "ayuda" |
+| Sistema | "estado del sistema", "qué programa consume más", "bloquea el PC", "suspende", "apaga el PC" / "cancela el apagado", "haz una captura", "¿tengo internet?" |
+| Apps y archivos | "abre Spotify" (detecta las apps instaladas), "cierra chrome", "abre descargas", "busca el archivo presupuesto", "ordena las descargas" |
+| Multimedia | "volumen al 40", "sube el volumen", "pausa", "siguiente canción", "pon música de Queen" (Spotify) |
+| Web | "busca recetas de paella", "pon en YouTube lofi", "abre github.com", "quién fue Cervantes" (Wikipedia), "qué tiempo hace en Madrid", "noticias" |
+| Tiempo | "temporizador de 10 minutos para la pasta" (varios a la vez), "cuánto queda", "recuérdame mañana a las 9 llamar a Ana", "qué recordatorios tengo" |
+| Productividad | "apunta comprar pilas", "añade tarea enviar el informe", "qué tareas tengo", "he terminado el informe", "escribe …" (teclea por ti), "lee el portapapeles" |
+| Memoria | "recuerda que mi equipo es el Betis", "qué sabes de mí", "qué suelo hacer", "qué podría automatizar", "qué atajos has aprendido" |
+| Rutinas | "modo trabajo", "automatiza noticias a las 8:30 entre semana", "recarga rutinas" |
+| Pantalla | "¿qué pone aquí?", "resume esta página", "tradúceme esta ventana", "explícame este error" |
+| Integraciones | "qué tengo hoy", "agenda de la semana", "¿tengo correos nuevos?", "enciende la luz del salón", "cómo está el sensor de temperatura" |
+| Contexto y perfiles | "modo no molestar", "modo reunión", "modo normal", "cambia al perfil trabajo", "en qué perfil estoy" |
+| Memoria semántica | "¿qué te dije sobre el viaje?", "busca en mis notas el wifi" |
+| Voz y panel | "aprende mi voz", "olvida mi voz", "abre el panel" |
+| Lo demás | Con IA activada: cualquier cosa ("resúmeme lo que hay en el portapapeles", "¿cuánto es 15% de 340?", "¿quién ganó ayer el Madrid?") |
 
-1. Crear un entorno virtual de Python.
-2. Instalar dependencias:
+## Instalación
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   ```
+Requiere **Python 3.10+**. Lo más rápido es el instalador, que crea el entorno, descarga
+los modelos, copia la configuración y ofrece el arranque automático:
 
-3. Copiar `.env.example` como `.env` y completar las credenciales de Spotify.
-4. Descargar el modelo de Vosk español dentro de `models/`.
-5. Ejecutar:
+```bash
+bash scripts/instalar.sh --completo
+```
 
-   ```powershell
-   python main.py
-   ```
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 -Completo
+```
 
-## Seguridad
+Sin `--completo`/`-Completo` se omiten los extras pesados (`requirements-extra.txt`:
+Piper, openWakeWord, verificación de voz, memoria semántica neuronal). O a mano:
 
-No se suben al repositorio las credenciales, tokens, modelos, logs ni el entorno virtual.
+### Windows
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+```
+
+### Linux (Debian/Ubuntu)
+
+```bash
+sudo apt install python3-venv python3-tk espeak-ng libportaudio2 libnotify-bin playerctl
+```
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+```
+
+```bash
+pip install -r requirements.txt
+```
+
+> En **Wayland** los atajos globales de `pynput` no funcionan: crea un atajo en tu escritorio
+> que ejecute `python -m jarvis --enviar "orden"` o use la API local.
+
+### Modelo de palabra de activación y voz
+
+- Con `openwakeword` instalado, Jarvis usa su modelo neuronal "hey jarvis" (menos falsos
+  positivos). Puedes entrenar uno propio y poner su ruta en `voz.oww_modelos`.
+- Si no, descarga [vosk-model-small-es-0.42](https://alphacephei.com/vosk/models) en `models/`.
+- Sin ninguno, la voz funciona igual con el atajo push-to-talk (`Ctrl+Alt+J`).
+- Voz neuronal: `pip install piper-tts` y descarga una voz española de
+  [piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES)
+  (`.onnx` y `.onnx.json`) en `models/`. Sin Piper, usa la voz del sistema.
+
+### IA (opcional)
+
+- **Claude**: inicia sesión con `ant auth login`, o define `ANTHROPIC_API_KEY` en `.env`
+  ([CLI `ant`](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)).
+  Por defecto usa `claude-opus-5-6` con esfuerzo `low` para que responda rápido por voz;
+  si el modelo rechaza una petición, se reintenta automáticamente con un modelo alternativo.
+- **100% local**: instala [Ollama](https://ollama.com), ejecuta `ollama pull qwen2.5:7b`
+  y pon `ia.proveedor: ollama` en `config.yaml`.
+- **Sin IA**: `ia.proveedor: ninguno` o arranca con `--sin-ia`.
+
+### Configuración
+
+```bash
+cp config.example.yaml config.yaml       # ajustes (solo lo que quieras cambiar)
+cp rutinas.example.yaml rutinas.yaml     # rutinas y automatizaciones
+cp .env.example .env                     # claves (Spotify, Anthropic, correo, Home Assistant, Telegram)
+cp apps.example.json apps.json           # alias de apps (opcional)
+```
+
+Comprueba qué está disponible:
+
+```bash
+python -m jarvis --diagnostico
+```
+
+## Uso
+
+```bash
+python -m jarvis                  # voz + atajos + consola
+python -m jarvis --solo-texto     # sin micrófono ni voz
+python -m jarvis --sin-ia         # solo reglas locales
+python -m jarvis --enviar "qué tareas tengo"   # orden a un Jarvis en marcha
+python -m jarvis --perfil trabajo
+python -m jarvis --instalar-autoarranque       # arrancar al iniciar sesión (--quitar-autoarranque)
+```
+
+`python main.py` sigue funcionando como antes. Para un ejecutable sin Python:
+`pip install pyinstaller && pyinstaller jarvis.spec` (en cada sistema).
+
+### Panel web
+
+Di "abre el panel" o usa el menú del icono de la bandeja. Muestra temporizadores,
+recordatorios, tareas, costumbres detectadas (con botón **Automatizar**), atajos
+aprendidos, historial y un editor de `rutinas.yaml`.
+
+### Eventos
+
+En `rutinas.yaml`, sección `eventos:` (ver `rutinas.example.yaml`):
+
+```yaml
+eventos:
+  - evento: auriculares_conectados
+    ordenes: [volumen al 35, pon música de lofi]
+  - evento: app_abierta
+    app: code
+    rutina: modo trabajo
+```
+
+Eventos: `inicio`, `bateria_baja` (`umbral`), `cargador_conectado/desconectado`,
+`app_abierta/app_cerrada` (`app`), `usb_conectado/desconectado`,
+`auriculares_conectados/desconectados`, `red_conectada/desconectada`.
+
+### Integraciones
+
+| Integración | config.yaml (`integraciones:`) | .env |
+|---|---|---|
+| Calendario | `calendarios_ics: [url iCal secreta]` | — |
+| Correo | `correo: {imap, smtp, usuario}` | `JARVIS_CORREO_PASSWORD` (contraseña de aplicación) |
+| Home Assistant | `home_assistant: {url, entidades}` | `HA_TOKEN` |
+| Telegram | `telegram: {activado: true, chats_permitidos: [tu chat_id]}` | `TELEGRAM_BOT_TOKEN` |
+
+Con Telegram, escribe a tu bot: si tu chat no está autorizado te responde con su
+`chat_id` para que lo añadas. Los avisos (temporizadores, recordatorios) también llegan al móvil.
+
+### Perfiles
+
+En `config.yaml`, `perfiles:` define qué cambia en cada uno (cualquier ajuste más
+`permisos.categorias_bloqueadas`). Cada perfil guarda su memoria en
+`data/perfiles/<nombre>/` y sus rutinas en `rutinas.<nombre>.yaml`.
+
+### API local
+
+```bash
+curl -X POST http://127.0.0.1:8765/orden -H "X-Jarvis-Token: $(cat data/api_token)" -d '{"texto": "modo trabajo"}'
+```
+
+### Plugins
+
+```python
+# plugins/mi_plugin.py
+from jarvis.core.comandos import comando
+
+@comando("saludar_a", "Saluda a alguien por su nombre.",
+         patrones=[r"saluda a (?P<nombre>.+)"], ejemplos=["saluda a Ana"])
+def saludar_a(ctx, nombre: str):
+    return f"¡Hola, {nombre}!"
+```
+
+Ese comando funciona por voz ("saluda a Ana"), por teclado y como herramienta de la IA.
+Con `peligroso=True` pedirá confirmación. Ver `plugins/ejemplo_plugin.py`.
+
+## Arquitectura
+
+```
+jarvis/
+├── __main__.py         arranque: voz, atajos, consola, API/panel, bandeja, Telegram...
+├── instalar.py         autoarranque (Windows, Linux XDG, macOS LaunchAgent)
+├── settings.py         valores por defecto + config.yaml
+├── core/
+│   ├── comandos.py     registro @comando → reglas regex + herramientas de IA
+│   ├── asistente.py    orquestador: confirmaciones → reglas → atajos aprendidos → IA
+│   ├── memoria.py      SQLite: historial, datos, notas, tareas, recordatorios, atajos
+│   ├── planificador.py temporizadores, recordatorios, automatizaciones, sugerencias
+│   ├── monitor.py      disparadores por evento y detección de reunión/juego
+│   └── tiempo.py       "en media hora", "mañana a las 9 y cuarto"...
+├── ia/
+│   ├── agente.py       Claude / Ollama con tool calling, streaming y visión
+│   ├── habitos.py      aprendizaje de costumbres y secuencias
+│   ├── semantica.py    memoria semántica (fastembed / Ollama / léxica)
+│   └── hablante.py     verificación de tu voz (resemblyzer)
+├── io/                 tts · voz_entrada · teclado · api_local + panel.html · bandeja · telegram
+├── plataforma/         windows.py · linux.py · macos.py (misma interfaz)
+└── skills/             basico, sistema, apps, web, multimedia, tiempo, productividad, memoria,
+                        rutinas, avanzado (pantalla, voz, modos, perfiles), integraciones
+```
+
+Flujo de una orden: **confirmación pendiente** → **regla rápida** (instantánea, offline) →
+**atajo aprendido** → **IA con herramientas**. Cada orden se guarda en `data/jarvis.db`
+para aprender hábitos. Nada de ese historial sale del equipo, salvo el resumen de
+costumbres y los datos que pidas recordar, que se incluyen como contexto si usas Claude.
+
+## Privacidad y seguridad
+
+- Voz, transcripción, memoria y hábitos son **locales**. Con Ollama, también la IA.
+- Acciones sensibles siempre con confirmación (y caducan a los 30 s).
+- La ejecución de comandos de terminal está **desactivada** por defecto (`seguridad.permitir_shell`).
+- La API local y el panel solo escuchan en `127.0.0.1`, exigen un token aleatorio
+  (`data/api_token`) y rechazan peticiones con otro `Host` (anti DNS rebinding).
+- La huella de voz (`data/huella_voz.npy`) es un vector numérico; no se guarda tu audio.
+- "¿Qué pone aquí?" envía una captura a la IA solo cuando lo pides (con Ollama, ni sale del equipo).
+- Telegram solo acepta órdenes de los `chats_permitidos`; las acciones peligrosas siguen pidiendo "confirma".
+- No se suben al repositorio credenciales, configuración personal, modelos, datos ni logs.
+
+## Pruebas
+
+```bash
+pip install -r requirements-dev.txt && pytest
+```
+
+## Hoja de ruta
+
+Las 12 mejoras propuestas en la 2.0 ya están en la 2.1 (bandeja, panel web, openWakeWord,
+Piper + streaming, verificación de voz, visión de pantalla, integraciones, eventos,
+detección de contexto, instalador/autoarranque, memoria semántica y perfiles). Siguientes ideas:
+
+1. Calendario con escritura (crear eventos vía CalDAV / Microsoft Graph).
+2. Entrenamiento guiado de un wake word propio desde el panel.
+3. Sugerencias de eventos: "cada vez que conectas los auriculares pones música, ¿lo automatizo?".
+4. App móvil ligera (PWA) que use la API a través de un túnel seguro.

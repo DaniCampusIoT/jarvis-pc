@@ -1,8 +1,29 @@
-vosk
-faster-whisper
-sounddevice
-pyttsx3
-spotipy
+# ── Núcleo ────────────────────────────────────────────────
 python-dotenv
-numpy
+PyYAML
 psutil
+pynput            # atajos globales y teclas multimedia
+pyperclip         # portapapeles
+plyer             # notificaciones de escritorio
+mss               # capturas de pantalla
+pystray           # icono en la bandeja del sistema
+Pillow            # iconos de la bandeja
+
+# ── Voz (opcional: sin esto, Jarvis funciona por teclado) ─
+sounddevice
+numpy
+vosk              # palabra de activación offline
+faster-whisper    # transcripción offline multilingüe
+pyttsx3           # síntesis de voz (Linux: sudo apt install espeak-ng)
+
+# ── IA (opcional) ─────────────────────────────────────────
+anthropic         # Claude. Para IA 100% local usa Ollama (sin paquete extra)
+
+# Extras (voz neuronal, verificación de voz, memoria semántica...): requirements-extra.txt
+
+# ── Integraciones ─────────────────────────────────────────
+spotipy
+
+# ── Solo Windows ──────────────────────────────────────────
+pycaw; sys_platform == "win32"
+comtypes; sys_platform == "win32"

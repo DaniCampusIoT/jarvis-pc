@@ -1,0 +1,434 @@
+"""Pruebas sin micrófono, sin red y sin IA."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+
+import pytest
+
+import jarvis.skills  # noqa: F401
+from jarvis.core.asistente import Asistente
+from jarvis.core.comandos import REGISTRO, normalizar
+from jarvis.core.memoria import Memoria
+from jarvis.core.planificador import Planificador
+from jarvis.core.tiempo import parsear_duracion, parsear_momento
+from jarvis.ia.habitos import Habitos
+from jarvis.settings import DEFAULTS, Ajustes
+
+
+# ── enrutado de frases ────────────────────────────────────────────
+@pytest.mark.parametrize(
+    "frase, comando, args",
+    [
+        ("¿Qué hora es?", "hora", {}),
+        ("Pon un temporizador de 5 minutos", "temporizador", {"duracion": "5 minutos"}),
+        ("temporizador de 10 minutos para la pasta", "temporizador", {"duracion": "10 minutos", "etiqueta": "la pasta"}),
+        ("avísame en 10 minutos", "temporizador", {"duracion": "10 minutos"}),
+        ("recuérdame mañana a las 9 llamar a Ana", "recordatorio", {"cuando": "manana a las 9", "texto": "llamar a Ana"}),
+        ("recuérdame en 20 minutos sacar la ropa", "recordatorio", {"cuando": "en 20 minutos", "texto": "sacar la ropa"}),
+        ("recuérdame llamar a mamá a las 18:30", "recordatorio", {"cuando": "a las 18:30", "texto": "llamar a mamá"}),
+        ("Abre Spotify", "abrir_app", {"nombre": "spotify"}),
+        ("abre la calculadora", "abrir_app", {"nombre": "calculadora"}),
+        ("abre descargas", "abrir_carpeta", {"carpeta": "descargas"}),
+        ("abre github.com", "abrir_web", {"url": "github.com"}),
+        ("pon música de Queen", "spotify", {"tipo": "musica de", "consulta": "Queen"}),
+        ("reproduce Bohemian Rhapsody", "spotify", {"consulta": "Bohemian Rhapsody"}),
+        ("pon el volumen al 40", "volumen", {"nivel": "40"}),
+        ("sube el volumen", "ajustar_volumen", {"accion": "sube"}),
+        ("siguiente canción", "control_multimedia", {"accion": "siguiente"}),
+        ("apaga el PC", "apagar_equipo", {}),
+        ("cancela el apagado", "cancelar_apagado", {}),
+        ("cierra Jarvis", "salir", {}),
+        ("cierra chrome", "cerrar_programa", {"nombre": "chrome"}),
+        ("busca recetas de paella", "buscar_web", {"consulta": "recetas de paella"}),
+        ("quién fue Cervantes", "wikipedia", {"tema": "Cervantes"}),
+        ("qué tiempo hace en Madrid", "clima", {"ciudad": "madrid"}),
+        ("apunta comprar pilas", "nota", {"texto": "comprar pilas"}),
+        ("añade tarea enviar el informe", "tarea", {"texto": "enviar el informe"}),
+        ("recuerda que mi color favorito es el verde", "recordar_dato", {"dato": "mi color favorito es el verde"}),
+        ("olvida la conversación", "nueva_conversacion", {}),
+        ("automatiza noticias a las 8:30 entre semana", "automatizar", {"orden": "noticias", "hora": "a las 8:30", "dias": "entre semana"}),
+    ],
+)
+def test_enrutado(frase, comando, args):
+    encontrado = REGISTRO.emparejar(frase)
+    assert encontrado is not None, frase
+    cmd, obtenidos = encontrado
+    assert cmd.nombre == comando, f"{frase!r} → {cmd.nombre}"
+    assert obtenidos == args
+
+
+def test_frase_desconocida_no_encaja():
+    assert REGISTRO.emparejar("explícame la teoría de la relatividad en dos frases") is None
+
+
+def test_herramientas_validas():
+    herramientas = REGISTRO.herramientas()
+    nombres = [h["name"] for h in herramientas]
+    assert len(nombres) == len(set(nombres))
+    for h in herramientas:
+        assert h["input_schema"]["type"] == "object"
+        assert set(h["input_schema"]["required"]) <= set(h["input_schema"]["properties"])
+    json.dumps(herramientas)
+
+
+# ── tiempo ────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    "texto, segundos",
+    [("5 minutos", 300), ("media hora", 1800), ("1 hora y 30 minutos", 5400), ("treinta y cinco segundos", 35),
+     ("dos horas", 7200), ("90 segundos", 90), ("10", 600), ("un minuto", 60), ("hora y media", 5400)],
+)
+def test_duracion(texto, segundos):
+    assert parsear_duracion(texto) == segundos
+
+
+def test_momento():
+    base = datetime(2026, 12, 24, 10, 0)  # jueves
+    assert parsear_momento("en 20 minutos", base) == base + timedelta(minutes=20)
+    assert parsear_momento("a las 18:30", base) == datetime(2026, 12, 24, 18, 30)
+    assert parsear_momento("manana a las 9", base) == datetime(2026, 12, 25, 9, 0)
+    assert parsear_momento("a las 7 de la tarde", base) == datetime(2026, 12, 24, 19, 0)
+    assert parsear_momento("a las 8", base) == datetime(2026, 12, 24, 20, 0)
+    assert parsear_momento("el lunes a las 8 y media", base) == datetime(2026, 12, 28, 8, 30)
+    assert parsear_momento("algún día", base) is None
+
+
+# ── asistente ─────────────────────────────────────────────────────
+@pytest.fixture
+def asistente(tmp_path):
+    datos = json.loads(json.dumps(DEFAULTS))
+    datos["rutas"] = {k: str(tmp_path / k) for k in DEFAULTS["rutas"]}
+    datos["ia"]["proveedor"] = "ninguno"
+    dichos: list[str] = []
+    a = Asistente(Ajustes(datos), Memoria(":memory:"), salida=dichos.append, con_ia=False)
+    a.servicios["planificador"] = Planificador(a)
+    a.dichos = dichos
+    return a
+
+
+def test_confirmacion_peligrosa(asistente, monkeypatch):
+    llamado = []
+    monkeypatch.setattr(asistente.plataforma, "apagar", lambda s: llamado.append(s), raising=False)
+    respuesta = asistente.procesar("apaga el ordenador")
+    assert "Confirmas" in respuesta and not llamado
+    asistente.procesar("confirma")
+    assert llamado == [30]
+
+
+def test_cancelar_peligrosa(asistente, monkeypatch):
+    llamado = []
+    monkeypatch.setattr(asistente.plataforma, "apagar", lambda s: llamado.append(s), raising=False)
+    asistente.procesar("apaga el pc")
+    assert asistente.procesar("cancela") == "Cancelado."
+    assert not llamado
+
+
+def test_palabra_activacion_se_ignora(asistente):
+    assert asistente.procesar("oye jarvis qué hora es").startswith("Son las")
+
+
+def test_temporizadores_y_notas(asistente):
+    assert "iniciado" in asistente.procesar("temporizador de 2 minutos para el té")
+    assert "el té" in asistente.procesar("cuánto queda")
+    asistente.procesar("apunta comprar pan")
+    assert "comprar pan" in asistente.procesar("lee mis notas")
+    asistente.procesar("añade tarea llamar al fontanero")
+    assert "fontanero" in asistente.procesar("qué tareas tengo")
+    assert "Tachada" in asistente.procesar("he terminado fontanero")
+
+
+def test_recordatorio_persistente(asistente):
+    asistente.procesar("recuérdame en 1 minuto beber agua")
+    pendientes = asistente.memoria.recordatorios_pendientes()
+    assert len(pendientes) == 1 and pendientes[0]["texto"] == "beber agua"
+    asistente.servicios["planificador"].tick(datetime.now() + timedelta(minutes=2))
+    assert any("beber agua" in d for d in asistente.dichos)
+
+
+def test_sin_ia_responde_con_ayuda(asistente):
+    assert "no tengo ninguna IA" in asistente.procesar("cuéntame un chiste de programadores")
+
+
+def test_atajo_aprendido(asistente):
+    asistente.memoria.guardar_atajo(normalizar("dime cómo va el equipo"), "estado_sistema", {})
+    cmd = asistente.registro.obtener("estado_sistema")
+    original = cmd.funcion
+    cmd.funcion = lambda ctx: "todo bien"
+    try:
+        assert asistente.procesar("dime cómo va el equipo") == "todo bien"
+    finally:
+        cmd.funcion = original
+
+
+# ── hábitos ───────────────────────────────────────────────────────
+def _fila(ts: datetime, comando: str, args: dict | None = None, origen: str = "voz"):
+    return {"ts": ts.isoformat(timespec="seconds"), "comando": comando, "ok": 1, "origen": origen,
+            "argumentos": json.dumps(args or {}, sort_keys=True)}
+
+
+def test_habito_horario_y_secuencia():
+    filas = []
+    lunes = datetime(2026, 11, 2, 9, 0)
+    for d in range(5):  # lunes a viernes
+        dia = lunes + timedelta(days=d)
+        filas.append(_fila(dia + timedelta(minutes=d), "abrir_app", {"nombre": "spotify"}))
+        filas.append(_fila(dia + timedelta(minutes=d + 2), "volumen", {"nivel": 30}))
+        filas.append(_fila(dia.replace(hour=18), "clima", {}))
+    h = Habitos(min_dias=3, min_conf=0.6, min_apariciones=3)
+    h.entrenar(filas)
+
+    comandos = {x.accion.comando for x in h.habitos}
+    assert {"abrir_app", "volumen", "clima"} <= comandos
+    habito = next(x for x in h.habitos if x.accion.comando == "abrir_app")
+    assert habito.laborable and habito.hora_media.startswith("09:0")
+
+    siguiente = h.siguiente_probable("abrir_app", {"nombre": "spotify"})
+    assert siguiente is not None and siguiente[0].comando == "volumen"
+
+    assert h.habitos_para(datetime(2026, 11, 9, 9, 5))  # otro lunes a la misma hora
+    assert not h.habitos_para(datetime(2026, 11, 8, 9, 5))  # domingo
+    assert "spotify" in h.resumen()
+
+
+def test_habitos_ignoran_automatizaciones():
+    filas = [_fila(datetime(2026, 11, 2 + d, 8, 30), "noticias", origen="automatizacion") for d in range(5)]
+    h = Habitos()
+    h.entrenar(filas)
+    assert not h.habitos
+
+
+# ── bucle de herramientas de la IA (cliente simulado, sin red) ────
+class _Bloque:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class _Stream:
+    def __init__(self, mensaje):
+        self.mensaje = mensaje
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        for b in self.mensaje.content:
+            if b.type == "text":
+                yield _Bloque(type="text", text=b.text)
+
+    def get_final_message(self):
+        return self.mensaje
+
+
+class _ClienteFalso:
+    """Primero pide la herramienta 'nota' (una vez mal y otra bien) y luego responde."""
+
+    def __init__(self):
+        self.peticiones = []
+        self.beta = self
+        self.messages = self
+
+    def stream(self, **kw):
+        self.peticiones.append({**kw, "messages": list(kw["messages"])})
+        if len(self.peticiones) == 1:
+            return _Stream(_Bloque(stop_reason="tool_use", content=[
+                _Bloque(type="text", text="Voy."),
+                _Bloque(type="tool_use", id="tu_0", name="nota", input={"txt": "mal"}),
+            ]))
+        if len(self.peticiones) == 2:
+            return _Stream(_Bloque(stop_reason="tool_use", content=[
+                _Bloque(type="tool_use", id="tu_1", name="nota", input={"texto": "Comprar leche"}),
+            ]))
+        return _Stream(_Bloque(stop_reason="end_turn", content=[_Bloque(type="text", text="Apuntado lo de la leche, que no se te olvide.")]))
+
+
+def test_agente_anthropic_usa_herramientas(asistente):
+    pytest.importorskip("anthropic")
+    from jarvis.ia.agente import AgenteAnthropic
+
+    agente = AgenteAnthropic(asistente.aj, REGISTRO.herramientas(), asistente._contexto_ia)
+    agente.cliente = _ClienteFalso()
+    agente.disponible = True
+    asistente.agente = agente
+
+    fragmentos = []
+    asistente.hablar_fragmento = fragmentos.append
+    respuesta = asistente.procesar("oye, que no se me olvide la leche")
+    assert respuesta == "Apuntado lo de la leche, que no se te olvide."
+    assert asistente.memoria.notas()[0]["texto"] == "Comprar leche"
+    # La entrada inválida no se ejecuta: vuelve como error a la IA.
+    segunda = agente.cliente.peticiones[1]["messages"][-1]["content"][0]
+    assert segunda["is_error"] and segunda["tool_use_id"] == "tu_0"
+    tercera = agente.cliente.peticiones[2]["messages"][-1]["content"][0]
+    assert tercera["tool_use_id"] == "tu_1" and not tercera["is_error"]
+    assert all(h.get("eager_input_streaming") for h in agente.cliente.peticiones[0]["tools"] if "input_schema" in h)
+    # Se dijo en voz alta mientras llegaba, y no se repite al final.
+    assert "".join(fragmentos).replace(" ", "") == ("Voy." + respuesta).replace(" ", "")
+    assert respuesta not in asistente.dichos
+    # La frase se aprende como atajo y la próxima vez no necesita IA.
+    assert asistente.memoria.buscar_atajo(normalizar("oye, que no se me olvide la leche"))[0] == "nota"
+
+
+def test_agente_no_ejecuta_peligrosas_sin_confirmar(asistente, monkeypatch):
+    llamado = []
+    monkeypatch.setattr(asistente.plataforma, "apagar", lambda s: llamado.append(s), raising=False)
+    salida = asistente._herramienta_ia("apagar_equipo", {})
+    assert "Pendiente de confirmación" in salida and not llamado
+    asistente.procesar("sí")
+    assert llamado
+
+
+# ── mejoras 2.1 ───────────────────────────────────────────────────
+def test_frases_para_streaming():
+    from jarvis.ia.agente import Frases
+
+    dichas: list[str] = []
+    f = Frases(dichas.append)
+    for trozo in ["Hola. Son las ", "diez y cuarto de la mañana. Ahora mis", "mo te pongo música"]:
+        f.anadir(trozo)
+    assert dichas == ["Hola. Son las diez y cuarto de la mañana."]
+    f.cerrar()
+    assert dichas[-1] == "Ahora mismo te pongo música"
+
+
+def test_validar_entrada():
+    from jarvis.ia.agente import validar_entrada
+
+    esquema = REGISTRO.obtener("volumen").esquema_herramienta()
+    assert validar_entrada(esquema, {"nivel": 40}) is None
+    assert "nivel" in validar_entrada(esquema, {})
+    assert validar_entrada(esquema, {"nivel": 40, "otro": 1})
+
+
+def test_memoria_semantica_lexica(asistente):
+    from jarvis.ia.semantica import MemoriaSemantica
+
+    asistente.aj.datos["memoria_semantica"]["motor"] = "lexico"
+    s = MemoriaSemantica(asistente.aj, asistente.memoria)
+    s.indexar("nota", "El vuelo a Lisboa sale el viernes a las 7")
+    s.indexar("nota", "Comprar pilas para el mando")
+    s.indexar("dato", "Su equipo favorito es el Betis")
+    mejor = s.buscar("¿cuándo sale mi vuelo?", k=1)[0]
+    assert "Lisboa" in mejor.texto
+
+
+def test_aplicar_perfil():
+    from jarvis.settings import aplicar_perfil
+
+    base = json.loads(json.dumps(DEFAULTS))
+    base["perfiles"] = {"trabajo": {"tts": {"velocidad": 200}, "permisos": {"categorias_bloqueadas": ["multimedia"]}}}
+    datos = aplicar_perfil(base, "trabajo")
+    assert datos["tts"]["velocidad"] == 200 and datos["perfil_activo"] == "trabajo"
+    assert "trabajo" in datos["rutas"]["datos"] and datos["tts"]["activado"] == DEFAULTS["tts"]["activado"]
+    with pytest.raises(KeyError):
+        aplicar_perfil(base, "playa")
+
+
+def test_categoria_bloqueada(asistente):
+    asistente.aj.datos.setdefault("permisos", {})["categorias_bloqueadas"] = ["multimedia"]
+    asistente.procesar("pausa la música")
+    assert "perfil" in asistente.dichos[-1].lower() or "no puedo" in asistente.dichos[-1].lower()
+
+
+def test_parsear_ics():
+    from jarvis.skills.integraciones import parsear_ics
+
+    ics = (
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261224T183000\r\nSUMMARY:Cena de\r\n  Nochebuena\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261225\r\nSUMMARY:Navidad\\, en casa\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    eventos = parsear_ics(ics)
+    assert eventos[0] == (datetime(2026, 12, 24, 18, 30), "Cena de Nochebuena")
+    assert eventos[1] == (datetime(2026, 12, 25), "Navidad, en casa")
+
+
+def test_monitor_eventos_y_contexto(asistente):
+    from jarvis.core.monitor import Monitor, ReglaEvento
+
+    ordenes: list[str] = []
+    asistente.procesar = lambda texto, origen="texto", hablar=True: ordenes.append(texto)
+    asistente.plataforma.notificar = lambda *a, **k: None
+    m = Monitor(asistente)
+    m.reglas = [
+        ReglaEvento("auriculares_conectados", ["volumen al 30"]),
+        ReglaEvento("app_abierta", ["modo trabajo"], app="code"),
+        ReglaEvento("bateria_baja", ["avísame"], umbral=15),
+    ]
+    base = {"procesos": {"bash"}, "bateria": (40, False), "discos": {"/"}, "auriculares": False, "red": True}
+    assert m.revisar(base) == []
+    eventos = m.revisar({**base, "procesos": {"bash", "code"}, "auriculares": True, "bateria": (14, False)})
+    assert set(eventos) == {"auriculares_conectados", "app_abierta", "bateria_baja"}
+    assert sorted(ordenes) == sorted(["volumen al 30", "modo trabajo", "avísame"])
+    # Una videollamada activa el modo reunión y al cerrarla vuelve a normal.
+    m.revisar({**base, "procesos": {"bash", "zoom"}})
+    assert asistente.situacion == "reunion"
+    m.revisar(base)
+    assert asistente.situacion == "normal"
+
+
+def test_modo_manual_silencia(asistente):
+    asistente.procesar("modo no molestar")
+    assert asistente.situacion == "no_molestar"
+    dichos = len(asistente.dichos)
+    asistente.decir("esto no se habla")
+    assert len(asistente.dichos) == dichos
+    asistente.procesar("modo normal")
+    assert asistente.situacion == "normal"
+
+
+def test_cambiar_perfil(asistente, tmp_path):
+    base = json.loads(json.dumps(asistente.aj.datos))
+    base["perfiles"] = {"trabajo": {"rutas": {"datos": str(tmp_path / "trabajo")}}}
+    asistente.aj.datos = {**base, "_base": base}
+    asistente.procesar("apunta que esto es de casa")
+    asistente.procesar("cambia al perfil trabajo")
+    assert asistente.perfil == "trabajo"
+    assert asistente.memoria.notas() == []
+    asistente.procesar("cambia al perfil ninguno")
+    assert asistente.perfil == "por defecto"
+
+
+def test_autoarranque_linux(monkeypatch, tmp_path):
+    from jarvis import instalar
+
+    monkeypatch.setattr(instalar.platform, "system", lambda: "Linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    ruta = instalar.instalar("trabajo")
+    texto = ruta.read_text()
+    assert ruta == tmp_path / "autostart/jarvis.desktop" and "-m jarvis --perfil trabajo" in texto
+    assert instalar.quitar() == ruta and not ruta.exists()
+
+
+def test_panel_estado_y_token(asistente, tmp_path):
+    import urllib.error
+    import urllib.request
+
+    from jarvis.io.api_local import estado_panel, iniciar_api
+
+    asistente.procesar("apunta que comprar pan")
+    estado = estado_panel(asistente)
+    assert estado["notas"][0]["texto"].endswith("comprar pan") and estado["situacion"] == "normal"
+    servidor = iniciar_api(tmp_path, lambda t, o: "ok", _puerto_libre(), asistente)
+    puerto = servidor.server_address[1]
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"http://127.0.0.1:{puerto}/api/estado", timeout=5)
+        assert e.value.code == 401
+        token = (tmp_path / "api_token").read_text()
+        req = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/estado", headers={"X-Jarvis-Token": token})
+        assert json.loads(urllib.request.urlopen(req, timeout=5).read())["perfil"]
+        assert b"<title>Jarvis" in urllib.request.urlopen(f"http://127.0.0.1:{puerto}/", timeout=5).read()
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+
+
+def _puerto_libre() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]

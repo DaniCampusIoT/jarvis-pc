@@ -1,0 +1,268 @@
+"""
+Arranque de Jarvis.
+
+    python -m jarvis                 # voz + atajos + consola (lo que haya disponible)
+    python -m jarvis --solo-texto    # sin micrófono ni voz
+    python -m jarvis --sin-ia        # solo reglas locales
+    python -m jarvis --enviar "qué hora es"   # manda una orden a un Jarvis en marcha
+    python -m jarvis --diagnostico   # comprueba dependencias y configuración
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import logging
+import signal
+import sys
+import threading
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from . import __version__
+from .settings import BASE_DIR, cargar_ajustes
+
+
+def _configurar_logs(ajustes, verbose: bool) -> None:
+    carpeta = ajustes.ruta("logs")
+    carpeta.mkdir(parents=True, exist_ok=True)
+    manejadores: list[logging.Handler] = [
+        RotatingFileHandler(carpeta / "jarvis.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    ]
+    if sys.stderr is not None:  # con pythonw no hay consola
+        consola = logging.StreamHandler()
+        consola.setLevel(logging.DEBUG if verbose else logging.WARNING)
+        manejadores.append(consola)
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(threadName)s | %(message)s",
+        handlers=manejadores,
+    )
+
+
+def _cargar_plugins(carpeta: Path) -> None:
+    """Carga plugins/*.py: cada uno puede declarar comandos con @comando."""
+    if not carpeta.is_dir():
+        return
+    for archivo in sorted(carpeta.glob("*.py")):
+        if archivo.name.startswith("_"):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(f"jarvis_plugin_{archivo.stem}", archivo)
+            modulo = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+            spec.loader.exec_module(modulo)  # type: ignore[union-attr]
+            logging.info("Plugin cargado: %s", archivo.name)
+        except Exception:
+            logging.exception("Error cargando el plugin %s", archivo.name)
+
+
+def diagnostico(ajustes) -> None:
+    from .plataforma import obtener_plataforma
+
+    def ok(nombre: str) -> str:
+        return "✔" if importlib.util.find_spec(nombre) else "✘"
+
+    print(f"Jarvis {__version__} · {obtener_plataforma().nombre} · Python {sys.version.split()[0]}\n")
+    print("Dependencias:")
+    for modulo, uso in [
+        ("sounddevice", "micrófono"), ("vosk", "palabra de activación"), ("faster_whisper", "transcripción"),
+        ("pyttsx3", "voz"), ("pynput", "atajos de teclado y teclas multimedia"), ("anthropic", "IA Claude"),
+        ("psutil", "estado del sistema"), ("yaml", "config y rutinas"), ("pyperclip", "portapapeles"),
+        ("mss", "capturas"), ("plyer", "notificaciones"), ("spotipy", "Spotify"),
+        ("openwakeword", "palabra de activación neuronal"), ("piper", "voz neuronal Piper"),
+        ("resemblyzer", "verificación de tu voz"), ("fastembed", "memoria semántica"),
+        ("pystray", "icono en la bandeja"), ("icalendar", "calendario con recurrencias"),
+    ]:
+        print(f"  {ok(modulo)} {modulo:15} {uso}")
+    vosk = ajustes.ruta(ajustes.get("voz.vosk_modelo"))
+    print(f"\nModelo Vosk: {'✔' if vosk.exists() else '✘'} {vosk}")
+    print(f"Config:      {'✔' if (BASE_DIR / 'config.yaml').exists() else '· (por defecto)'} config.yaml")
+    print(f"Rutinas:     {'✔' if ajustes.ruta('rutinas').exists() else '·'} {ajustes.ruta('rutinas')}")
+    piper = ajustes.ruta(ajustes.get("tts.piper_modelo"))
+    print(f"Voz Piper:   {'✔' if piper.exists() else '·'} {piper}")
+    print(f"IA:          {ajustes.get('ia.proveedor')}")
+    print(f"Perfil:      {ajustes.get('perfil_activo') or 'por defecto'} · disponibles: {', '.join(ajustes.get('perfiles') or {}) or 'ninguno'}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="jarvis", description="Asistente de escritorio por voz y teclado.")
+    parser.add_argument("--solo-texto", action="store_true", help="sin micrófono ni voz")
+    parser.add_argument("--sin-voz", action="store_true", help="no hablar (solo texto en pantalla)")
+    parser.add_argument("--sin-ia", action="store_true", help="solo reglas locales")
+    parser.add_argument("--perfil", help="perfil de config.yaml (trabajo, casa...)")
+    parser.add_argument("--enviar", metavar="ORDEN", help="envía una orden a un Jarvis en marcha")
+    parser.add_argument("--diagnostico", action="store_true", help="comprueba la instalación")
+    parser.add_argument("--instalar-autoarranque", action="store_true", help="arrancar Jarvis al iniciar sesión")
+    parser.add_argument("--quitar-autoarranque", action="store_true")
+    parser.add_argument("--config", type=Path, help="ruta a config.yaml")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args(argv)
+
+    ajustes = cargar_ajustes(args.config, args.perfil)
+    if args.diagnostico:
+        diagnostico(ajustes)
+        return 0
+    if args.instalar_autoarranque or args.quitar_autoarranque:
+        from . import instalar
+
+        if args.instalar_autoarranque:
+            print(f"Autoarranque instalado: {instalar.instalar(args.perfil or '')}")
+        else:
+            ruta = instalar.quitar()
+            print(f"Autoarranque quitado: {ruta}" if ruta else "No estaba instalado.")
+        return 0
+    if args.enviar:
+        from .io.api_local import enviar_orden
+
+        try:
+            print(enviar_orden(ajustes.ruta("datos"), args.enviar, int(ajustes.get("api.puerto", 8765))))
+            return 0
+        except OSError as error:
+            print(f"No hay ningún Jarvis en marcha ({error}).", file=sys.stderr)
+            return 1
+
+    _configurar_logs(ajustes, args.verbose)
+    logging.info("Iniciando Jarvis %s (perfil: %s)", __version__, ajustes.get("perfil_activo") or "por defecto")
+
+    from . import skills  # noqa: F401  (registra comandos)
+    from .core.asistente import Asistente
+    from .core.memoria import Memoria
+    from .core.monitor import Monitor
+    from .core.planificador import Planificador
+    from .io import teclado
+    from .io.tts import Voz
+    from .skills.rutinas import cargar_rutinas
+
+    _cargar_plugins(BASE_DIR / "plugins")
+
+    tts = Voz(ajustes, activada=ajustes.get("tts.activado", True) and not (args.solo_texto or args.sin_voz))
+
+    def salida(texto: str) -> None:
+        print(f"\rJarvis › {texto}\n", flush=True)
+        tts.decir(texto)
+
+    def mostrar(texto: str) -> None:
+        print(f"\rJarvis › {texto}\n", flush=True)
+
+    memoria = Memoria(ajustes.ruta("datos") / "jarvis.db")
+    asistente = Asistente(ajustes, memoria, salida=salida, con_ia=not args.sin_ia, mostrar=mostrar)
+    asistente.servicios["tts"] = tts
+    if tts.activada and ajustes.get("tts.streaming", True):
+        asistente.hablar_fragmento = tts.decir
+
+    planificador = Planificador(asistente)
+    asistente.servicios["planificador"] = planificador
+    monitor = Monitor(asistente)
+    asistente.servicios["monitor"] = monitor
+
+    # Memoria semántica (en segundo plano: el modelo puede tardar en cargar)
+    if ajustes.get("memoria_semantica.activada", True):
+        def _cargar_semantica():
+            from .ia.semantica import MemoriaSemantica
+
+            try:
+                semantica = MemoriaSemantica(asistente.aj, asistente.memoria)
+                asistente.servicios["memoria_semantica"] = semantica
+                n = semantica.sincronizar()
+                logging.info("Memoria semántica lista (%d textos nuevos indexados).", n)
+            except Exception:
+                logging.exception("Memoria semántica no disponible")
+
+        threading.Thread(target=_cargar_semantica, name="semantica", daemon=True).start()
+
+    def recargar_perfil(_perfil: str) -> None:
+        cargar_rutinas(asistente)
+        asistente.agente.herramientas = asistente.registro.herramientas()
+
+    asistente.al_cambiar_perfil.append(recargar_perfil)
+    recargar_perfil(asistente.perfil)
+    planificador.iniciar()
+    if ajustes.get("eventos.activados", True):
+        monitor.iniciar()
+
+    def recibir(texto: str, origen: str) -> None:
+        if origen in {"voz", "atajo", "seguimiento"}:
+            print(f"\rtú (voz) › {texto}", flush=True)
+        asistente.procesar(texto, origen)
+        if voz is not None and origen in {"voz", "atajo", "seguimiento"}:
+            voz.abrir_seguimiento()
+
+    # Voz
+    voz = None
+    if not args.solo_texto and ajustes.get("voz.activada", True):
+        from .io.voz_entrada import EntradaVoz
+
+        voz = EntradaVoz(ajustes, tts, recibir, al_activar=lambda: tts.decir("¿Sí?"))
+        if voz.preparar():
+            voz.iniciar()
+            asistente.servicios["voz"] = voz
+            from .ia.hablante import VerificadorVoz
+
+            asistente.servicios["verificador_voz"] = VerificadorVoz(ajustes)
+        else:
+            voz = None
+
+    # Atajos globales
+    def silenciar():
+        tts.silenciada = not tts.silenciada
+        tts.parar()
+
+    acciones = {
+        "escuchar": (voz.escuchar_ya if voz else lambda: teclado.pedir_texto(recibir)),
+        "escribir": lambda: teclado.pedir_texto(recibir),
+        "silenciar": silenciar,
+    }
+    teclado.iniciar_atajos(ajustes, acciones)
+
+    # API local y panel
+    if ajustes.get("api.activada", True):
+        from .io.api_local import iniciar_api
+
+        iniciar_api(ajustes.ruta("datos"), lambda t, o: asistente.procesar(t, o), int(ajustes.get("api.puerto", 8765)), asistente)
+
+    # Telegram
+    from .io.telegram import BotTelegram
+
+    bot = BotTelegram(ajustes, lambda t, o: asistente.procesar(t, o, hablar=False))
+    if bot.iniciar():
+        asistente.al_notificar.append(bot.avisar)
+
+    # Bandeja
+    bandeja = None
+    if ajustes.get("bandeja.activada", True):
+        from .io.bandeja import Bandeja
+
+        bandeja = Bandeja(asistente, acciones)
+        if not bandeja.iniciar():
+            bandeja = None
+
+    nombre = ajustes.get("nombre_usuario")
+    aviso = f"Jarvis listo, {nombre}."
+    if voz and voz.wake_disponible:
+        aviso += " Di 'oye Jarvis' cuando me necesites."
+    asistente.decir(aviso)
+    print(f"Atajos: escuchar {ajustes.get('atajos.escuchar')} · escribir {ajustes.get('atajos.escribir')} · silenciar {ajustes.get('atajos.silenciar')}")
+
+    signal.signal(signal.SIGINT, lambda *_: asistente.salir.set())
+    try:
+        if teclado.hay_terminal():
+            hilo = threading.Thread(target=teclado.bucle_consola, args=(recibir, asistente.salir), name="consola", daemon=True)
+            hilo.start()
+        while not asistente.salir.wait(0.5):
+            pass
+    finally:
+        tts.esperar(timeout=5)
+        planificador.detener()
+        monitor.detener()
+        bot.detener()
+        if bandeja:
+            bandeja.detener()
+        if voz:
+            voz.detener()
+        asistente.memoria.cerrar()
+        logging.info("Jarvis finalizado.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
