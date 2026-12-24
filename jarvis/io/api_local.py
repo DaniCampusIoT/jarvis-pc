@@ -1,13 +1,20 @@
 """
-API HTTP local (solo 127.0.0.1) para enviar órdenes a Jarvis desde
-fuera: atajos de Wayland, scripts, Stream Deck, otras apps...
+API HTTP local (solo 127.0.0.1) y panel web de Jarvis.
 
-    POST http://127.0.0.1:8765/orden
-    Cabecera:  X-Jarvis-Token: <contenido de data/api_token>
-    Cuerpo:    {"texto": "pon un temporizador de 5 minutos"}
+    Panel:  http://127.0.0.1:8765/   (di "abre el panel" o usa el menú de la bandeja)
 
-Responde con {"respuesta": "..."}. El token se genera al primer
-arranque y protege frente a otras webs/procesos que llamen al puerto.
+    POST /orden          {"texto": "..."}            → {"respuesta": "..."}
+    GET  /api/estado     resumen para el panel
+    GET  /api/rutinas    contenido de rutinas.yaml
+    PUT  /api/rutinas    guarda rutinas.yaml (se valida antes)
+    POST /api/automatizar {"orden", "hora", "dias"}
+    POST /api/atajo/borrar {"frase"}
+    POST /api/tarea/completar {"texto"}
+
+Todas las rutas de datos exigen la cabecera ``X-Jarvis-Token`` con el
+contenido de ``data/api_token``. Además se rechaza cualquier petición cuyo
+``Host`` no sea 127.0.0.1/localhost (protección frente a DNS rebinding) y
+no se envían cabeceras CORS, así que otras webs no pueden usar la API.
 """
 
 from __future__ import annotations
@@ -16,11 +23,13 @@ import json
 import logging
 import secrets
 import threading
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
 PUERTO_POR_DEFECTO = 8765
+_PANEL = Path(__file__).with_name("panel.html")
 
 
 def obtener_token(carpeta_datos: Path) -> str:
@@ -37,34 +46,138 @@ def obtener_token(carpeta_datos: Path) -> str:
     return token
 
 
-def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto: int = PUERTO_POR_DEFECTO):
+def url_panel(carpeta_datos: Path, puerto: int = PUERTO_POR_DEFECTO) -> str:
+    # El token va en el fragmento (#): el navegador no lo envía al servidor ni queda en logs.
+    return f"http://127.0.0.1:{puerto}/#token={obtener_token(carpeta_datos)}"
+
+
+def estado_panel(asistente) -> dict:
+    m = asistente.memoria
+    plan = asistente.servicios.get("planificador")
+    monitor = asistente.servicios.get("monitor")
+    habitos = []
+    for h in asistente.habitos.habitos[:20]:
+        habitos.append({
+            "descripcion": h.describir(),
+            "hora": h.hora_media,
+            "laborable": h.laborable,
+            "orden": asistente.habitos.ejemplos.get(h.accion, ""),
+        })
+    return {
+        "perfil": asistente.perfil,
+        "situacion": asistente.situacion,
+        "ia": asistente.agente.nombre if asistente.agente.disponible else "ninguna",
+        "resumen_habitos": asistente.habitos.resumen(),
+        "habitos": habitos,
+        "temporizadores": [{"etiqueta": t.etiqueta, "restante": t.restante()} for t in (plan.temporizadores.values() if plan else [])],
+        "automatizaciones": [{"nombre": a.nombre, "hora": a.hora, "ordenes": a.ordenes} for a in (plan.automatizaciones if plan else [])],
+        "eventos": [{"evento": r.evento, "app": r.app, "ordenes": r.ordenes} for r in (monitor.reglas if monitor else [])],
+        "recordatorios": [{"cuando": r["cuando"], "texto": r["texto"]} for r in m.recordatorios_pendientes()],
+        "tareas": [r["texto"] for r in m.tareas_pendientes()],
+        "notas": [{"ts": r["ts"], "texto": r["texto"]} for r in m.notas(20)],
+        "hechos": m.hechos(),
+        "atajos": [{"frase": r["frase"], "comando": r["comando"], "usos": r["usos"]} for r in m.atajos()],
+        "historial": [
+            {"ts": r["ts"], "origen": r["origen"], "texto": r["texto"], "comando": r["comando"], "via": r["via"], "ok": bool(r["ok"])}
+            for r in m.ultimas_ordenes(60)
+        ],
+        "ahora": datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto: int = PUERTO_POR_DEFECTO, asistente=None):
     token = obtener_token(carpeta_datos)
+    hosts = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
 
     class Manejador(BaseHTTPRequestHandler):
         def log_message(self, *args):  # silencio en consola
             pass
 
-        def _responder(self, codigo: int, cuerpo: dict) -> None:
-            datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")
+        def _responder(self, codigo: int, cuerpo: dict | str, tipo: str = "application/json") -> None:
+            datos = (json.dumps(cuerpo, ensure_ascii=False) if isinstance(cuerpo, dict) else cuerpo).encode("utf-8")
             self.send_response(codigo)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", f"{tipo}; charset=utf-8")
             self.send_header("Content-Length", str(len(datos)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
             self.end_headers()
             self.wfile.write(datos)
 
-        def do_POST(self):
-            if self.path != "/orden":
-                return self._responder(404, {"error": "ruta desconocida"})
+        def _permitido(self) -> bool:
+            if self.headers.get("Host", "") not in hosts:
+                self._responder(403, {"error": "host no permitido"})
+                return False
+            if self.path == "/" or self.path.startswith("/?"):
+                return True
             if not secrets.compare_digest(self.headers.get("X-Jarvis-Token", ""), token):
-                return self._responder(401, {"error": "token inválido"})
+                self._responder(401, {"error": "token inválido"})
+                return False
+            return True
+
+        def _json(self) -> dict:
+            largo = min(int(self.headers.get("Content-Length", 0) or 0), 200_000)
+            return json.loads(self.rfile.read(largo) or b"{}")
+
+        def do_GET(self):
+            if not self._permitido():
+                return
+            if self.path == "/" or self.path.startswith("/?"):
+                return self._responder(200, _PANEL.read_text(encoding="utf-8"), "text/html")
+            if asistente is None:
+                return self._responder(404, {"error": "panel no disponible"})
+            if self.path == "/api/estado":
+                return self._responder(200, estado_panel(asistente))
+            if self.path == "/api/rutinas":
+                ruta = asistente.aj.ruta("rutinas")
+                return self._responder(200, {"yaml": ruta.read_text(encoding="utf-8") if ruta.exists() else ""})
+            self._responder(404, {"error": "ruta desconocida"})
+
+        def do_PUT(self):
+            if not self._permitido():
+                return
+            if self.path != "/api/rutinas" or asistente is None:
+                return self._responder(404, {"error": "ruta desconocida"})
+            import yaml
+
+            texto = self._json().get("yaml", "")
             try:
-                largo = min(int(self.headers.get("Content-Length", 0)), 10_000)
-                texto = json.loads(self.rfile.read(largo) or b"{}").get("texto", "").strip()
+                datos = yaml.safe_load(texto) or {}
+                if not isinstance(datos, dict):
+                    raise ValueError("el documento debe ser un diccionario")
+            except Exception as error:
+                return self._responder(400, {"error": f"YAML no válido: {error}"})
+            asistente.aj.ruta("rutinas").write_text(texto, encoding="utf-8")
+            return self._responder(200, {"respuesta": procesar("recarga las rutinas", "panel")})
+
+        def do_POST(self):
+            if not self._permitido():
+                return
+            try:
+                cuerpo = self._json()
             except (ValueError, AttributeError):
                 return self._responder(400, {"error": "JSON inválido"})
-            if not texto:
-                return self._responder(400, {"error": "falta 'texto'"})
-            self._responder(200, {"respuesta": procesar(texto, "api")})
+            if self.path == "/orden":
+                texto = str(cuerpo.get("texto", "")).strip()
+                if not texto:
+                    return self._responder(400, {"error": "falta 'texto'"})
+                return self._responder(200, {"respuesta": procesar(texto, "api")})
+            if asistente is None:
+                return self._responder(404, {"error": "ruta desconocida"})
+            if self.path == "/api/automatizar":
+                from ..skills.rutinas import automatizar
+
+                orden, hora = str(cuerpo.get("orden", "")).strip(), str(cuerpo.get("hora", "")).strip()
+                if not orden or not hora:
+                    return self._responder(400, {"error": "faltan 'orden' u 'hora'"})
+                return self._responder(200, {"respuesta": automatizar(asistente, orden, hora, str(cuerpo.get("dias", "todos")))})
+            if self.path == "/api/atajo/borrar":
+                n = asistente.memoria.borrar_atajo(str(cuerpo.get("frase", "")))
+                return self._responder(200, {"respuesta": "Atajo olvidado." if n else "No existía."})
+            if self.path == "/api/tarea/completar":
+                hecha = asistente.memoria.completar_tarea(str(cuerpo.get("texto", "")))
+                return self._responder(200, {"respuesta": f"Tachada: {hecha}" if hecha else "No encontrada."})
+            self._responder(404, {"error": "ruta desconocida"})
 
     try:
         servidor = ThreadingHTTPServer(("127.0.0.1", puerto), Manejador)
@@ -72,7 +185,7 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
         logging.warning("API local no iniciada en el puerto %s: %s", puerto, error)
         return None
     threading.Thread(target=servidor.serve_forever, name="api-local", daemon=True).start()
-    logging.info("API local escuchando en http://127.0.0.1:%s/orden", puerto)
+    logging.info("API local y panel en http://127.0.0.1:%s/", puerto)
     return servidor
 
 

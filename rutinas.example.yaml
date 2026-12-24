@@ -33,3 +33,22 @@ automatizaciones:
     dias: laborables
     ordenes:
       - recuérdame en 1 minuto levantarte y estirar
+
+# Disparadores por evento: inicio, bateria_baja (umbral), cargador_conectado,
+# cargador_desconectado, app_abierta / app_cerrada (app), usb_conectado,
+# usb_desconectado, auriculares_conectados, auriculares_desconectados,
+# red_conectada, red_desconectada.
+eventos:
+  - evento: auriculares_conectados
+    ordenes: [volumen al 35, pon música de lofi]
+
+  - evento: bateria_baja
+    umbral: 15
+    ordenes: [recuérdame en 1 minuto conectar el cargador]
+
+  - evento: app_abierta
+    app: code
+    rutina: modo trabajo
+
+  - evento: usb_conectado
+    ordenes: [abre la carpeta de descargas]

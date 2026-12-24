@@ -118,6 +118,8 @@ class Planificador:
         aj = self.asistente.aj
         if not (aj.get("habitos.activado", True) and aj.get("habitos.sugerencias_proactivas", True)):
             return
+        if self.asistente.situacion != "normal":
+            return
         if time.monotonic() - self._ultimo_reentreno > 3600:
             self._ultimo_reentreno = time.monotonic()
             self.asistente.reentrenar_habitos()

@@ -44,12 +44,23 @@ DEFAULTS: dict[str, Any] = {
         # de activación para encadenar órdenes ("modo conversación").
         "seguimiento_segundos": 0,
         "cooldown_segundos": 2,
+        # auto | openwakeword | vosk. openWakeWord trae "hey_jarvis" y admite
+        # modelos propios (.onnx) entrenados con tu voz.
+        "motor_activacion": "auto",
+        "oww_modelos": ["hey_jarvis"],
+        "oww_umbral": 0.5,
     },
     "tts": {
         "activado": True,
         "velocidad": 175,
         "volumen": 1.0,
         "pistas_voz": ["spanish", "español", "helena", "pablo", "es"],
+        # auto (piper si está, si no pyttsx3) | piper | pyttsx3
+        "motor": "auto",
+        "piper_modelo": "models/es_ES-davefx-medium.onnx",
+        "piper_velocidad": 1.0,
+        # Decir la respuesta de la IA frase a frase según llega.
+        "streaming": True,
     },
     "atajos": {
         "activados": True,
@@ -67,6 +78,7 @@ DEFAULTS: dict[str, Any] = {
         "anthropic_esfuerzo": "low",
         "ollama_url": "http://127.0.0.1:11434",
         "ollama_modelo": "qwen2.5:7b",
+        "ollama_modelo_vision": "llava",
         "max_pasos_herramientas": 8,
         "historial_turnos": 10,
         # Guarda como atajo local las frases que la IA resolvió con una
@@ -90,7 +102,45 @@ DEFAULTS: dict[str, Any] = {
         "permitir_shell": False,
         "segundos_confirmacion": 30,
         "retraso_apagado_segundos": 30,
+        # Con una huella de voz entrenada ("aprende mi voz"), las acciones
+        # sensibles solo se confirman por voz si la voz es la tuya.
+        "verificar_voz": True,
+        "umbral_voz": 0.75,
     },
+    "memoria_semantica": {
+        "activada": True,
+        "motor": "auto",  # auto | fastembed | ollama | lexico
+        "modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        "ollama_modelo": "nomic-embed-text",
+    },
+    "contexto": {
+        # Detectar reuniones/juegos por los procesos abiertos.
+        "deteccion_automatica": True,
+        "apps_reunion": ["zoom", "teams", "webex", "skype", "gotomeeting", "jitsi"],
+        "apps_juego": ["steam_app", "epicgameslauncher", "eldenring", "cs2", "valorant", "minecraft", "league of legends"],
+        # En reunión: no habla (solo notificaciones) y no escucha la palabra de activación.
+        "reunion_pausa_microfono": True,
+    },
+    "eventos": {
+        "activados": True,
+        "intervalo_segundos": 10,
+        "bateria_baja": 20,
+    },
+    "bandeja": {"activada": True},
+    "panel": {"activado": True},
+    "integraciones": {
+        # URLs iCal secretas (Google Calendar → Configuración → Dirección secreta en formato iCal;
+        # Outlook → Calendario → Publicar). Solo lectura.
+        "calendarios_ics": [],
+        "correo": {"imap": "", "smtp": "", "usuario": "", "puerto_smtp": 587},
+        "home_assistant": {"url": "", "entidades": {}},
+        "telegram": {"activado": False, "chats_permitidos": [], "reenviar_avisos": True},
+    },
+    # Perfiles: cada uno sobrescribe ajustes y tiene su propia base de datos
+    # y rutinas. Ver config.example.yaml.
+    "perfil_activo": "",
+    "perfiles": {},
+    "permisos": {"categorias_bloqueadas": []},
     "api": {"activada": True, "puerto": 8765},
     "spotify": {"mercado": "ES"},
     "clima": {"ciudad": ""},
@@ -135,7 +185,24 @@ class Ajustes:
         return p if p.is_absolute() else BASE_DIR / p
 
 
-def cargar_ajustes(archivo: Path | None = None) -> Ajustes:
+def aplicar_perfil(base: dict[str, Any], perfil: str) -> dict[str, Any]:
+    """Fusiona los ajustes del perfil y separa sus datos y rutinas."""
+    if not perfil:
+        return base
+    extra = (base.get("perfiles") or {}).get(perfil)
+    if extra is None:
+        raise KeyError(perfil)
+    datos = _fusionar(base, extra)
+    datos["perfil_activo"] = perfil
+    rutas = datos.setdefault("rutas", {})
+    if "datos" not in (extra.get("rutas") or {}):
+        rutas["datos"] = str(Path(base["rutas"]["datos"]) / "perfiles" / perfil)
+    if "rutinas" not in (extra.get("rutas") or {}):
+        rutas["rutinas"] = f"rutinas.{perfil}.yaml"
+    return datos
+
+
+def cargar_ajustes(archivo: Path | None = None, perfil: str | None = None) -> Ajustes:
     try:
         from dotenv import load_dotenv
 
@@ -154,4 +221,12 @@ def cargar_ajustes(archivo: Path | None = None) -> Ajustes:
             logging.warning("PyYAML no instalado: se ignora %s", archivo)
         except Exception as error:  # YAML inválido
             logging.error("config.yaml no es válido: %s", error)
-    return Ajustes(_fusionar(DEFAULTS, extra))
+    datos = _fusionar(DEFAULTS, extra)
+    perfil = perfil if perfil is not None else (os.getenv("JARVIS_PERFIL") or datos.get("perfil_activo") or "")
+    if perfil:
+        try:
+            datos = aplicar_perfil(datos, perfil)
+        except KeyError:
+            logging.error("El perfil '%s' no existe en config.yaml", perfil)
+    datos.setdefault("_base", copy.deepcopy(_fusionar(DEFAULTS, extra)))
+    return Ajustes(datos)

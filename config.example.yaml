@@ -11,6 +11,14 @@ voz:
   whisper_device: cpu          # cuda si tienes GPU NVIDIA
   umbral_silencio_rms: 300     # sube si corta antes de tiempo, baja si no corta
   seguimiento_segundos: 6      # tras responder, escucha sin "oye Jarvis" (0 = no)
+  motor_activacion: auto       # auto | openwakeword | vosk
+  oww_modelos: [hey_jarvis]    # o la ruta a tu propio modelo .onnx/.tflite
+  oww_umbral: 0.5
+
+tts:
+  motor: auto                  # auto (Piper si está) | piper | pyttsx3
+  piper_modelo: models/es_ES-davefx-medium.onnx
+  streaming: true              # empieza a hablar mientras la IA aún escribe
 
 atajos:
   escuchar: "<ctrl>+<alt>+j"   # push-to-talk
@@ -21,6 +29,7 @@ ia:
   proveedor: anthropic         # anthropic | ollama | ninguno
   anthropic_modelo: claude-opus-5-6
   anthropic_esfuerzo: low      # low (rápido) ... high (piensa más)
+  ollama_modelo_vision: llava  # para "¿qué pone aquí?" con Ollama
   # Para IA 100% local y privada:
   # proveedor: ollama
   # ollama_modelo: qwen2.5:7b
@@ -33,6 +42,50 @@ habitos:
 seguridad:
   permitir_shell: false        # si true, la IA puede proponer comandos de terminal (siempre con confirmación)
   retraso_apagado_segundos: 30
+  verificar_voz: true          # tras "aprende mi voz", solo tu voz confirma acciones sensibles
+  umbral_voz: 0.75
+
+memoria_semantica:
+  activada: true
+  motor: auto                  # auto | fastembed | ollama | lexico
+
+contexto:
+  deteccion_automatica: true   # modo reunión/juego según las apps abiertas
+  apps_reunion: [zoom, teams, ms-teams, webex, skype, slack-huddle]
+  apps_juego: [steam_game, gamescope, eldenring, cs2, valorant]
+  reunion_pausa_microfono: true
+
+eventos:
+  activados: true              # disparadores: ver "eventos:" en rutinas.yaml
+  bateria_baja: 20
+
+bandeja:
+  activada: true
+
+integraciones:
+  # Enlaces iCal "secretos" (Google Calendar → Configuración → Dirección secreta en formato iCal)
+  calendarios_ics: []
+  correo:                      # contraseña en .env: JARVIS_CORREO_PASSWORD
+    imap: ""                   # p. ej. imap.gmail.com
+    smtp: ""                   # p. ej. smtp.gmail.com
+    usuario: ""
+  home_assistant:              # token en .env: HA_TOKEN
+    url: ""                    # p. ej. http://homeassistant.local:8123
+    entidades:                 # alias opcionales → entity_id
+      luz del salon: light.salon
+  telegram:                    # token en .env: TELEGRAM_BOT_TOKEN
+    activado: false
+    chats_permitidos: []       # escribe al bot y te dirá tu chat_id
+    reenviar_avisos: true
+
+# Perfiles: cada uno sobrescribe lo que quieras y tiene datos y rutinas propias
+# (rutinas.trabajo.yaml). Cambia con "cambia al perfil trabajo" o --perfil trabajo.
+perfiles:
+  trabajo:
+    habitos: {canal_sugerencias: notificacion}
+    permisos: {categorias_bloqueadas: [multimedia]}
+  casa:
+    tts: {velocidad: 165}
 
 clima:
   ciudad: Sevilla

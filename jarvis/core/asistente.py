@@ -39,15 +39,29 @@ class Pendiente:
     caduca: float
     comando: str = ""
     argumentos: dict | None = None
+    sensible: bool = False  # acción peligrosa: exige verificar la voz si está activado
 
 
 class Asistente:
-    def __init__(self, ajustes, memoria: Memoria, salida: Callable[[str], None] | None = None, con_ia: bool = True):
+    def __init__(
+        self,
+        ajustes,
+        memoria: Memoria,
+        salida: Callable[[str], None] | None = None,
+        con_ia: bool = True,
+        mostrar: Callable[[str], None] | None = None,
+    ):
         self.aj = ajustes
         self.memoria = memoria
         self.plataforma = obtener_plataforma()
         self.registro = REGISTRO
         self._decir = salida or (lambda t: print(f"Jarvis › {t}"))
+        # Mostrar sin hablar (cuando la respuesta ya se dijo en streaming).
+        self._mostrar = mostrar or (lambda t: None)
+        # Decir una frase suelta en voz alta mientras la IA sigue respondiendo.
+        self.hablar_fragmento: Callable[[str], None] | None = None
+        self.situacion = "normal"  # normal | reunion | juego | no_molestar
+        self.perfil = self.aj.get("perfil_activo", "") or "por defecto"
         self._lock = threading.RLock()
         self.pendiente: Pendiente | None = None
         self.ultima_respuesta = ""
@@ -55,6 +69,10 @@ class Asistente:
         self.salir = threading.Event()
         self.servicios: dict[str, Any] = {}  # temporizadores, scheduler, voz...
         self.al_responder: list[Callable[[str], None]] = []
+        self.al_notificar: list[Callable[[str, str], None]] = []
+        self.al_cambiar_perfil: list[Callable[[str], None]] = []
+        self.al_cambiar_situacion: list[Callable[[str], None]] = []
+        self.ocupado = threading.Event()  # procesando una orden (para la bandeja)
 
         self.habitos = Habitos(
             min_dias=int(self.aj.get("habitos.min_dias_para_habito", 3)),
@@ -69,11 +87,14 @@ class Asistente:
         )
 
     # ── salida ────────────────────────────────────────────────────
-    def decir(self, texto: str) -> None:
+    def decir(self, texto: str, hablar: bool = True) -> None:
         if not texto:
             return
         self.ultima_respuesta = texto
-        self._decir(texto)
+        if hablar and self.situacion not in {"reunion", "no_molestar"}:
+            self._decir(texto)
+        else:
+            self._mostrar(texto)
         for fn in self.al_responder:
             try:
                 fn(texto)
@@ -86,15 +107,69 @@ class Asistente:
             self.plataforma.notificar(titulo, texto)
         except Exception:
             logging.debug("Notificación fallida", exc_info=True)
-        if hablar:
-            self.decir(texto)
+        self.decir(texto, hablar=hablar)
+        for fn in self.al_notificar:
+            try:
+                fn(titulo, texto)
+            except Exception:
+                logging.exception("Error en al_notificar")
+
+    def indexar(self, tipo: str, texto: str) -> None:
+        semantica = self.servicios.get("memoria_semantica")
+        if semantica is not None:
+            semantica.indexar_async(tipo, texto)
+
+    # ── perfiles ──────────────────────────────────────────────────
+    def cambiar_perfil(self, perfil: str) -> str:
+        """Cambia ajustes, base de datos, rutinas y permisos al vuelo."""
+        from ..core.comandos import normalizar as _n
+        from ..settings import aplicar_perfil
+
+        base = self.aj.get("_base") or self.aj.datos
+        disponibles = {_n(k): k for k in (base.get("perfiles") or {})}
+        clave = _n(perfil)
+        if clave in {"ninguno", "por defecto", "normal", "predeterminado"}:
+            nombre = ""
+        elif clave in disponibles:
+            nombre = disponibles[clave]
+        else:
+            return f"No existe el perfil {perfil}. Tengo: {', '.join(disponibles.values()) or 'ninguno'}."
+        import copy
+
+        datos = aplicar_perfil(copy.deepcopy(base), nombre) if nombre else copy.deepcopy(base)
+        datos["_base"] = base
+        with self._lock:
+            self.aj.datos = datos
+            self.perfil = nombre or "por defecto"
+            self.memoria.cerrar()
+            self.memoria = Memoria(self.aj.ruta("datos") / "jarvis.db")
+            semantica = self.servicios.get("memoria_semantica")
+            if semantica is not None:
+                semantica.memoria = self.memoria
+                threading.Thread(target=semantica.sincronizar, daemon=True).start()
+            self.pendiente = None
+            self.agente.olvidar_conversacion()
+            self.reentrenar_habitos()
+            for fn in self.al_cambiar_perfil:
+                fn(self.perfil)
+        return f"Perfil {self.perfil} activado."
 
     # ── IA y hábitos ──────────────────────────────────────────────
-    def _contexto_ia(self) -> dict[str, str]:
+    def _contexto_ia(self, consulta: str = "") -> dict[str, str]:
         hechos = self.memoria.hechos()
+        recuerdos = ""
+        semantica = self.servicios.get("memoria_semantica")
+        if semantica is not None and consulta:
+            try:
+                recuerdos = "; ".join(f"[{r.tipo}] {r.texto}" for r in semantica.buscar(consulta, k=4, minimo=0.35))
+            except Exception:
+                logging.debug("Memoria semántica no disponible", exc_info=True)
         return {
             "hechos": "; ".join(hechos[-30:]),
             "habitos": self.habitos.resumen(5) if self.aj.get("habitos.activado", True) else "",
+            "recuerdos": recuerdos,
+            "perfil": self.perfil,
+            "situacion": self.situacion,
         }
 
     def reentrenar_habitos(self) -> None:
@@ -102,9 +177,16 @@ class Asistente:
             self.habitos.entrenar(self.memoria.historial(dias=60))
 
     # ── confirmaciones ────────────────────────────────────────────
-    def pedir_confirmacion(self, descripcion: str, accion: Callable[[], Resultado | str], comando: str = "", argumentos: dict | None = None) -> str:
+    def pedir_confirmacion(
+        self,
+        descripcion: str,
+        accion: Callable[[], Resultado | str],
+        comando: str = "",
+        argumentos: dict | None = None,
+        sensible: bool = False,
+    ) -> str:
         segundos = float(self.aj.get("seguridad.segundos_confirmacion", 30))
-        self.pendiente = Pendiente(descripcion, accion, time.monotonic() + segundos, comando, argumentos)
+        self.pendiente = Pendiente(descripcion, accion, time.monotonic() + segundos, comando, argumentos, sensible)
         return f"{descripcion} ¿Confirmas? Di confirma o cancela."
 
     def _resolver_pendiente(self, orden: str) -> Resultado | None:
@@ -114,6 +196,9 @@ class Asistente:
             self.pendiente = None
             return None
         if orden in CONFIRMAR:
+            rechazo = self._verificar_hablante(self.pendiente)
+            if rechazo:
+                return Resultado(rechazo, ok=False, datos={"comando": "confirmar"})
             pendiente, self.pendiente = self.pendiente, None
             salida = pendiente.accion()
             res = salida if isinstance(salida, Resultado) else Resultado(str(salida))
@@ -125,14 +210,30 @@ class Asistente:
             return Resultado("Cancelado.", datos={"comando": "cancelar"})
         return None
 
+    def _verificar_hablante(self, pendiente: Pendiente) -> str | None:
+        """Con verificación de voz activa, solo el dueño confirma por voz."""
+        if not pendiente.sensible or self.origen_actual not in {"voz", "atajo", "seguimiento"}:
+            return None
+        verificador = self.servicios.get("verificador_voz")
+        voz = self.servicios.get("voz")
+        if verificador is None or not verificador.activo or voz is None:
+            return None
+        ruta = getattr(voz, "ultimo_audio", None)
+        if ruta is None or not verificador.es_usuario(ruta):
+            return "No reconozco tu voz. Para esta acción confirma por teclado o repite la confirmación."
+        return None
+
     # ── ejecución de comandos ─────────────────────────────────────
     def ejecutar_comando(self, cmd: Comando, args: dict, desde_ia: bool = False) -> Resultado:
+        bloqueadas = set(self.aj.get("permisos.categorias_bloqueadas", []) or [])
+        if cmd.categoria in bloqueadas or cmd.nombre in bloqueadas:
+            return Resultado(f"En el perfil {self.perfil} no tengo permiso para {cmd.nombre.replace('_', ' ')}.", ok=False)
         if cmd.peligroso:
             descripcion = cmd.descripcion.split(".")[0] + (
                 f" ({', '.join(str(v) for v in args.values())})." if args else "."
             )
             mensaje = self.pedir_confirmacion(
-                descripcion, lambda: cmd.ejecutar(self, **args), cmd.nombre, args
+                descripcion, lambda: cmd.ejecutar(self, **args), cmd.nombre, args, sensible=True
             )
             if desde_ia:
                 mensaje = "Pendiente de confirmación del usuario: " + mensaje
@@ -160,11 +261,24 @@ class Asistente:
         """Procesa una orden y devuelve la respuesta (y la dice si ``hablar``)."""
         with self._lock:
             self.origen_actual = origen
-            res, via = self._procesar(texto, origen)
-            if hablar:
-                self.decir(res.texto)
-            else:
+            self.ocupado.set()
+            try:
+                res, via = self._procesar(texto, origen, hablar)
+            finally:
+                self.ocupado.clear()
+            if not hablar:
                 self.ultima_respuesta = res.texto
+            elif res.datos.get("hablado"):
+                # La IA ya lo dijo en voz alta mientras respondía: solo se muestra,
+                # y se dice lo que se añadió después (p. ej. una sugerencia).
+                self.ultima_respuesta = res.texto
+                self._mostrar(res.texto)
+                extra = res.texto[len(res.datos.get("texto_hablado", "")):].strip()
+                if extra:
+                    self.decir(extra)
+                    self.ultima_respuesta = res.texto
+            else:
+                self.decir(res.texto)
             if res.salir:
                 self.salir.set()
             return res.texto
@@ -179,7 +293,7 @@ class Asistente:
                 return texto[m.end():]
         return texto
 
-    def _procesar(self, texto: str, origen: str) -> tuple[Resultado, str]:
+    def _procesar(self, texto: str, origen: str, hablar: bool = True) -> tuple[Resultado, str]:
         orden = normalizar(self._sin_activacion(texto))
         if not orden:
             return Resultado("No te he entendido.", ok=False), "vacio"
@@ -211,12 +325,20 @@ class Asistente:
             return res, via
 
         # 4. IA
-        respuesta = self.agente.responder(texto, self._herramienta_ia)
+        al_fragmento = None
+        if hablar and self.hablar_fragmento is not None and self.situacion not in {"reunion", "no_molestar"}:
+            al_fragmento = self.hablar_fragmento
+        respuesta = self.agente.responder(texto, self._herramienta_ia, al_fragmento)
+        semantica = self.servicios.get("memoria_semantica")
+        if semantica is not None and respuesta.ok and not respuesta.llamadas:
+            semantica.indexar_async("conversacion", f"{texto} → {respuesta.texto}")
         if not respuesta.llamadas:
             self.memoria.registrar_orden(origen, texto, "chat_ia", {}, "ia", respuesta.ok)
         elif self.aj.get("ia.aprender_atajos", True):
             self._aprender_atajo(orden, respuesta.llamadas)
         res = Resultado(respuesta.texto, ok=respuesta.ok)
+        if respuesta.hablado:
+            res.datos.update(hablado=True, texto_hablado=respuesta.texto)
         if len(respuesta.llamadas) == 1:
             nombre, args, _ = respuesta.llamadas[0]
             self._sugerir_siguiente(nombre, args, res)
@@ -236,7 +358,7 @@ class Asistente:
     def _sugerir_siguiente(self, comando: str, args: dict, res: Resultado) -> None:
         if not (self.aj.get("habitos.activado", True) and self.aj.get("habitos.sugerencias_proactivas", True)):
             return
-        if not res.ok or self.pendiente is not None:
+        if not res.ok or self.pendiente is not None or self.situacion != "normal":
             return
         prediccion = self.habitos.siguiente_probable(comando, args)
         if prediccion is None:

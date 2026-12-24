@@ -69,3 +69,11 @@ class PlataformaWindows(Plataforma):
             # Sin pycaw: baja a 0 y sube en pasos de 2 %.
             self.bajar_volumen(50)
             self.subir_volumen(round(nivel / 2))
+
+    def dispositivos_audio(self) -> list[str] | None:
+        try:
+            from pycaw.pycaw import AudioUtilities
+
+            return [d.FriendlyName for d in AudioUtilities.GetAllDevices() if d.FriendlyName and str(d.state).endswith("Active")]
+        except Exception:
+            return None

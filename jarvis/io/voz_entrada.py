@@ -3,7 +3,8 @@ Entrada por voz.
 
 Un único hilo es dueño del micrófono:
 
-  1. Espera la palabra de activación con Vosk (ligero, offline, gramática
+  1. Espera la palabra de activación — con openWakeWord (modelo neuronal
+     "hey jarvis", o uno entrenado con tu voz) o con Vosk (gramática
      cerrada) — o una pulsación del atajo "escuchar" (push-to-talk).
   2. Graba la orden hasta detectar silencio (VAD por energía).
   3. Transcribe con faster-whisper (multilingüe, offline).
@@ -36,7 +37,11 @@ class EntradaVoz:
         self._parar = threading.Event()
         self._cola: queue.Queue[bytes] = queue.Queue()
         self._vosk = None
+        self._oww = None
         self._whisper = None
+        self.ultimo_audio: Path | None = None
+        self.escuchando = threading.Event()  # grabando una orden (para la bandeja)
+        self.pausada = threading.Event()  # sin palabra de activación (modo reunión)
         self._hilo: threading.Thread | None = None
         self.sr = int(self.aj.get("voz.sample_rate", 16000))
         self.disponible = False
@@ -62,6 +67,13 @@ class EntradaVoz:
             logging.error("No se pudo cargar Whisper: %s", error)
             return False
 
+        motor = self.aj.get("voz.motor_activacion", "auto")
+        if motor in {"auto", "openwakeword"}:
+            self._preparar_oww(obligatorio=motor == "openwakeword")
+        if self._oww is not None:
+            self.disponible = True
+            return True
+
         ruta = self.aj.ruta(self.aj.get("voz.vosk_modelo"))
         try:
             from vosk import Model, SetLogLevel
@@ -76,6 +88,26 @@ class EntradaVoz:
             logging.warning("Vosk no instalado: solo push-to-talk.")
         self.disponible = True
         return True
+
+    def _preparar_oww(self, obligatorio: bool) -> None:
+        try:
+            import openwakeword
+            from openwakeword.model import Model
+        except ImportError:
+            if obligatorio:
+                logging.warning("openWakeWord no instalado (pip install openwakeword); uso Vosk.")
+            return
+        modelos = [str(self.aj.ruta(m)) if m.endswith((".onnx", ".tflite")) else m
+                   for m in self.aj.get("voz.oww_modelos", ["hey_jarvis"])]
+        try:
+            if hasattr(openwakeword, "utils"):
+                openwakeword.utils.download_models([m for m in modelos if "/" not in m and "\\" not in m])
+            self._oww = Model(wakeword_models=modelos, inference_framework="onnx")
+            self.wake_disponible = True
+            logging.info("Palabra de activación: openWakeWord %s", modelos)
+        except Exception as error:
+            logging.warning("openWakeWord no se pudo cargar: %s", error)
+            self._oww = None
 
     def iniciar(self) -> None:
         if not self.disponible:
@@ -114,7 +146,7 @@ class EntradaVoz:
     def _bucle(self) -> None:
         import sounddevice as sd
 
-        bloque = int(self.sr * 0.1)
+        bloque = 1280  # 80 ms: el tamaño que espera openWakeWord
         while not self._parar.is_set():
             try:
                 with sd.RawInputStream(
@@ -131,7 +163,11 @@ class EntradaVoz:
                             continue
                         self.al_activar()
                         self.tts.esperar(timeout=5)
-                        texto = self._grabar_y_transcribir()
+                        self.escuchando.set()
+                        try:
+                            texto = self._grabar_y_transcribir()
+                        finally:
+                            self.escuchando.clear()
                         if texto:
                             self.al_recibir(texto, origen)
                         cooldown = float(self.aj.get("voz.cooldown_segundos", 2))
@@ -145,7 +181,10 @@ class EntradaVoz:
         self._vaciar()
         palabras = [p.lower() for p in self.aj.get("voz.palabras_activacion", ["jarvis"])]
         reconocedor = None
-        if self._vosk is not None:
+        umbral_oww = float(self.aj.get("voz.oww_umbral", 0.5))
+        if self._oww is not None:
+            self._oww.reset()
+        elif self._vosk is not None:
             from vosk import KaldiRecognizer
 
             gramatica = json.dumps([*palabras, "[unk]"], ensure_ascii=False)
@@ -162,6 +201,17 @@ class EntradaVoz:
             try:
                 datos = self._cola.get(timeout=0.2)
             except queue.Empty:
+                continue
+            if self.pausada.is_set():
+                continue
+            if self._oww is not None:
+                import numpy as np
+
+                puntuaciones = self._oww.predict(np.frombuffer(datos, dtype=np.int16))
+                mejor = max(puntuaciones.items(), key=lambda kv: kv[1], default=("", 0.0))
+                if mejor[1] >= umbral_oww:
+                    logging.info("Activación detectada: %s (%.2f)", mejor[0], mejor[1])
+                    return "voz"
                 continue
             if reconocedor is None:
                 continue
@@ -200,17 +250,29 @@ class EntradaVoz:
                 break  # nadie habló
         return bloques if voz else []
 
-    def _grabar_y_transcribir(self) -> str:
-        bloques = self._grabar()
-        if not bloques:
-            return ""
-        ruta = self.aj.ruta("logs") / "ultima_orden.wav"
+    def _guardar_wav(self, bloques: list[bytes], ruta: Path) -> Path:
         ruta.parent.mkdir(parents=True, exist_ok=True)
         with wave.open(str(ruta), "wb") as f:
             f.setnchannels(1)
             f.setsampwidth(2)
             f.setframerate(self.sr)
             f.writeframes(b"".join(bloques))
+        return ruta
+
+    def grabar_muestra(self, ruta: Path) -> Path | None:
+        """Graba una frase (solo desde el hilo de voz, p. ej. al entrenar tu voz)."""
+        if threading.current_thread() is not self._hilo:
+            return None
+        self.tts.esperar(timeout=10)
+        bloques = self._grabar()
+        return self._guardar_wav(bloques, ruta) if bloques else None
+
+    def _grabar_y_transcribir(self) -> str:
+        bloques = self._grabar()
+        if not bloques:
+            return ""
+        ruta = self._guardar_wav(bloques, self.aj.ruta("logs") / "ultima_orden.wav")
+        self.ultimo_audio = ruta
         try:
             segmentos, info = self._whisper.transcribe(
                 str(ruta), beam_size=5, vad_filter=True, condition_on_previous_text=False

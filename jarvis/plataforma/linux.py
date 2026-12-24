@@ -107,6 +107,12 @@ class PlataformaLinux(Plataforma):
         else:
             super().silenciar()
 
+    def dispositivos_audio(self) -> list[str] | None:
+        if not existe("pactl"):
+            return None
+        res = ejecutar(["pactl", "list", "sinks"], comprobar=False, timeout=5)
+        return [linea.split(":", 1)[1].strip() for linea in res.stdout.splitlines() if linea.strip().startswith("Description:")]
+
     def multimedia(self, accion: str) -> None:
         if existe("playerctl"):
             ejecutar(["playerctl", {"play_pause": "play-pause", "siguiente": "next", "anterior": "previous"}[accion]])

@@ -67,6 +67,7 @@ class Habito:
 class Evento:
     ts: datetime
     accion: Accion
+    texto: str = ""
 
 
 def _eventos(filas: Iterable) -> list[Evento]:
@@ -81,7 +82,8 @@ def _eventos(filas: Iterable) -> list[Evento]:
             ts = datetime.fromisoformat(f["ts"])
         except ValueError:
             continue
-        eventos.append(Evento(ts, Accion(comando, f["argumentos"] or "{}")))
+        texto = f["texto"] if "texto" in f.keys() else ""
+        eventos.append(Evento(ts, Accion(comando, f["argumentos"] or "{}"), "" if texto.startswith("[ia]") else texto))
     eventos.sort(key=lambda e: e.ts)
     return eventos
 
@@ -94,11 +96,14 @@ class Habitos:
         self.habitos: list[Habito] = []
         self.transiciones: dict[Accion, Counter] = {}
         self.frecuencias: Counter = Counter()
+        # Última frase real con la que el usuario pidió cada acción.
+        self.ejemplos: dict[Accion, str] = {}
 
     # ── entrenamiento ─────────────────────────────────────────────
     def entrenar(self, filas: Iterable) -> None:
         eventos = _eventos(filas)
         self.frecuencias = Counter(e.accion for e in eventos)
+        self.ejemplos = {e.accion: e.texto for e in eventos if e.texto}
         self.habitos = self._detectar_habitos(eventos)
         self.transiciones = self._detectar_secuencias(eventos)
 

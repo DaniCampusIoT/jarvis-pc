@@ -6,6 +6,8 @@ pynput            # atajos globales y teclas multimedia
 pyperclip         # portapapeles
 plyer             # notificaciones de escritorio
 mss               # capturas de pantalla
+pystray           # icono en la bandeja del sistema
+Pillow            # iconos de la bandeja
 
 # ── Voz (opcional: sin esto, Jarvis funciona por teclado) ─
 sounddevice
@@ -16,6 +18,8 @@ pyttsx3           # síntesis de voz (Linux: sudo apt install espeak-ng)
 
 # ── IA (opcional) ─────────────────────────────────────────
 anthropic         # Claude. Para IA 100% local usa Ollama (sin paquete extra)
+
+# Extras (voz neuronal, verificación de voz, memoria semántica...): requirements-extra.txt
 
 # ── Integraciones ─────────────────────────────────────────
 spotipy

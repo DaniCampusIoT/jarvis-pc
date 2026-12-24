@@ -34,7 +34,7 @@ def temporizador(ctx, duracion: str, etiqueta: str = ""):
     if not segundos:
         return f"No he entendido la duración '{duracion}'."
     legible = describir_duracion(segundos)
-    t = _planificador(ctx).nuevo_temporizador(segundos, etiqueta or legible)
+    _planificador(ctx).nuevo_temporizador(segundos, etiqueta or legible)
     return f"Temporizador de {legible} iniciado" + (f" para {etiqueta}." if etiqueta else ".")
 
 

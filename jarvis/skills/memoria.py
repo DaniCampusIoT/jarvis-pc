@@ -13,6 +13,7 @@ from ..core.comandos import comando, normalizar
 )
 def recordar_dato(ctx, dato: str):
     ctx.memoria.recordar(dato)
+    ctx.indexar("dato", dato)
     return "Lo recordaré."
 
 

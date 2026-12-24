@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis · Panel</title>
+<style>
+  :root {
+    --fondo: #f6f7f9; --tarjeta: #ffffff; --texto: #1c2430; --suave: #5c6878;
+    --borde: #e2e6eb; --acento: #2563eb; --ok: #15803d; --error: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #0f141a; --tarjeta: #171e26; --texto: #e6ebf1; --suave: #93a0b0; --borde: #27313c; --acento: #6ea2ff; --ok: #4ade80; --error: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fondo); color: var(--texto); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 20px 28px; border-bottom: 1px solid var(--borde); background: var(--tarjeta); }
+  h1 { font-size: 20px; margin: 0; }
+  .chip { font-size: 13px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--borde); color: var(--suave); }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 28px 60px; display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  section { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+  section.ancha { grid-column: 1 / -1; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 7px 0; border-top: 1px solid var(--borde); display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+  li:first-child { border-top: 0; }
+  .meta { color: var(--suave); font-size: 13px; white-space: nowrap; }
+  .vacio { color: var(--suave); font-style: italic; }
+  form.orden { display: flex; gap: 8px; flex: 1; min-width: 260px; }
+  input, select, textarea { font: inherit; color: inherit; background: var(--fondo); border: 1px solid var(--borde); border-radius: 8px; padding: 7px 10px; }
+  input[type=text] { flex: 1; }
+  textarea { width: 100%; min-height: 320px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--acento); background: var(--acento); color: #fff; border-radius: 8px; padding: 6px 12px; }
+  button.sec { background: transparent; color: var(--acento); padding: 2px 10px; font-size: 13px; }
+  #respuesta { margin: 0; color: var(--suave); width: 100%; }
+  .ok { color: var(--ok); } .fallo { color: var(--error); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--borde); vertical-align: top; }
+  th { color: var(--suave); font-weight: 600; border-top: 0; }
+  #aviso { display: none; padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jarvis</h1>
+  <span class="chip" id="perfil"></span>
+  <span class="chip" id="situacion"></span>
+  <span class="chip" id="ia"></span>
+  <form class="orden" id="form-orden">
+    <input type="text" id="texto-orden" placeholder="Escribe una orden… (p. ej. temporizador de 5 minutos)" autocomplete="off">
+    <button>Enviar</button>
+  </form>
+  <p id="respuesta"></p>
+</header>
+<div id="aviso">Abre el panel desde Jarvis (di «abre el panel» o usa el menú de la bandeja) para autenticarte.</div>
+<main id="principal">
+  <section class="ancha">
+    <h2>Costumbres aprendidas</h2>
+    <p id="resumen" class="meta" style="white-space: normal"></p>
+    <ul id="habitos"></ul>
+  </section>
+  <section><h2>Temporizadores</h2><ul id="temporizadores"></ul></section>
+  <section><h2>Recordatorios</h2><ul id="recordatorios"></ul></section>
+  <section><h2>Tareas</h2><ul id="tareas"></ul></section>
+  <section><h2>Automatizaciones y eventos</h2><ul id="automatizaciones"></ul></section>
+  <section><h2>Atajos aprendidos</h2><ul id="atajos"></ul></section>
+  <section><h2>Lo que recuerdo de ti</h2><ul id="hechos"></ul></section>
+  <section><h2>Notas</h2><ul id="notas"></ul></section>
+  <section class="ancha">
+    <h2>Rutinas (rutinas.yaml)</h2>
+    <textarea id="rutinas" spellcheck="false"></textarea>
+    <p><button id="guardar-rutinas">Guardar y recargar</button> <span id="estado-rutinas" class="meta"></span></p>
+  </section>
+  <section class="ancha">
+    <h2>Historial</h2>
+    <table><thead><tr><th>Cuándo</th><th>Vía</th><th>Orden</th><th>Comando</th></tr></thead><tbody id="historial"></tbody></table>
+  </section>
+</main>
+<script>
+(() => {
+  const m = location.hash.match(/token=([^&]+)/);
+  if (m) { sessionStorage.setItem("jarvis_token", m[1]); history.replaceState(null, "", "/"); }
+  const token = sessionStorage.getItem("jarvis_token");
+  if (!token) { document.getElementById("aviso").style.display = "block"; document.getElementById("principal").style.display = "none"; return; }
+
+  const api = async (ruta, metodo = "GET", cuerpo) => {
+    const r = await fetch(ruta, { method: metodo, headers: { "X-Jarvis-Token": token, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    const datos = await r.json();
+    if (!r.ok) throw new Error(datos.error || r.status);
+    return datos;
+  };
+  const el = (etiqueta, texto, clase) => { const e = document.createElement(etiqueta); if (texto !== undefined) e.textContent = texto; if (clase) e.className = clase; return e; };
+  const lista = (id, elementos, pintar) => {
+    const ul = document.getElementById(id); ul.replaceChildren();
+    if (!elementos.length) { ul.append(el("li", "Nada por aquí.", "vacio")); return; }
+    for (const x of elementos) ul.append(pintar(x));
+  };
+  const fila = (texto, meta, boton) => {
+    const li = el("li"); li.append(el("span", texto));
+    const der = el("span", undefined, "meta"); if (meta) der.append(meta);
+    if (boton) { der.append(" "); der.append(boton); }
+    li.append(der); return li;
+  };
+  const boton = (texto, accion) => { const b = el("button", texto, "sec"); b.type = "button"; b.onclick = accion; return b; };
+  const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const avisar = (texto, ok = true) => { const p = document.getElementById("respuesta"); p.textContent = texto; p.className = ok ? "ok" : "fallo"; };
+
+  async function refrescar() {
+    let d;
+    try { d = await api("/api/estado"); } catch (e) { avisar("No puedo conectar con Jarvis: " + e.message, false); return; }
+    document.getElementById("perfil").textContent = "Perfil: " + d.perfil;
+    document.getElementById("situacion").textContent = "Modo: " + d.situacion.replace("_", " ");
+    document.getElementById("ia").textContent = "IA: " + d.ia;
+    document.getElementById("resumen").textContent = d.resumen_habitos;
+    lista("habitos", d.habitos, h => fila(h.descripcion, h.laborable ? "laborables" : "fin de semana",
+      h.orden ? boton("Automatizar", async () => avisar((await api("/api/automatizar", "POST", { orden: h.orden, hora: h.hora, dias: h.laborable ? "laborables" : "fin de semana" })).respuesta)) : null));
+    lista("temporizadores", d.temporizadores, t => fila(t.etiqueta, mmss(t.restante)));
+    lista("recordatorios", d.recordatorios, r => fila(r.texto, new Date(r.cuando).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })));
+    lista("tareas", d.tareas, t => fila(t, null, boton("Hecha", async () => { avisar((await api("/api/tarea/completar", "POST", { texto: t })).respuesta); refrescar(); })));
+    lista("automatizaciones", [...d.automatizaciones.map(a => ({ t: a.nombre, m: a.hora })), ...d.eventos.map(e => ({ t: e.ordenes.join(", "), m: e.evento.replaceAll("_", " ") + (e.app ? ` (${e.app})` : "") }))], x => fila(x.t, x.m));
+    lista("atajos", d.atajos, a => fila(`«${a.frase}» → ${a.comando}`, `${a.usos} usos`, boton("Olvidar", async () => { avisar((await api("/api/atajo/borrar", "POST", { frase: a.frase })).respuesta); refrescar(); })));
+    lista("hechos", d.hechos, h => fila(h));
+    lista("notas", d.notas, n => fila(n.texto, n.ts.slice(0, 10)));
+    const tbody = document.getElementById("historial"); tbody.replaceChildren();
+    for (const h of d.historial) {
+      const tr = el("tr");
+      tr.append(el("td", h.ts.replace("T", " ").slice(5, 16)), el("td", `${h.origen} · ${h.via}`), el("td", h.texto, h.ok ? "" : "fallo"), el("td", h.comando || ""));
+      tbody.append(tr);
+    }
+  }
+
+  document.getElementById("form-orden").onsubmit = async ev => {
+    ev.preventDefault();
+    const input = document.getElementById("texto-orden");
+    if (!input.value.trim()) return;
+    avisar("…");
+    try { avisar((await api("/orden", "POST", { texto: input.value })).respuesta); input.value = ""; refrescar(); }
+    catch (e) { avisar(e.message, false); }
+  };
+  document.getElementById("guardar-rutinas").onclick = async () => {
+    const estado = document.getElementById("estado-rutinas");
+    try { estado.textContent = (await api("/api/rutinas", "PUT", { yaml: document.getElementById("rutinas").value })).respuesta; estado.className = "ok"; refrescar(); }
+    catch (e) { estado.textContent = e.message; estado.className = "fallo"; }
+  };
+  api("/api/rutinas").then(d => document.getElementById("rutinas").value = d.yaml);
+  refrescar();
+  setInterval(refrescar, 5000);
+})();
+</script>
+</body>
+</html>

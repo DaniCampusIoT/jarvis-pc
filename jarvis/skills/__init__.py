@@ -6,4 +6,16 @@ Para añadir uno nuevo crea un archivo aquí con funciones decoradas con
 ``plugins/*.py`` se cargan automáticamente al arrancar.
 """
 
-from . import apps, basico, memoria, multimedia, productividad, rutinas, sistema, tiempo, web  # noqa: F401
+from . import (  # noqa: F401
+    apps,
+    avanzado,
+    basico,
+    integraciones,
+    memoria,
+    multimedia,
+    productividad,
+    rutinas,
+    sistema,
+    tiempo,
+    web,
+)

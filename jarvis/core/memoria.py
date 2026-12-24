@@ -7,6 +7,7 @@ Tablas:
   notas, tareas  — notas rápidas y lista de tareas.
   recordatorios  — avisos a una fecha/hora concreta (sobreviven reinicios).
   atajos         — frases aprendidas → comando (lo que la IA resolvió).
+  recuerdos      — textos indexados para la memoria semántica (con su vector).
   ajustes_kv     — estado variado (p. ej. sugerencias ya mostradas).
 """
 
@@ -59,6 +60,15 @@ CREATE TABLE IF NOT EXISTS atajos (
     argumentos TEXT NOT NULL,
     usos INTEGER NOT NULL DEFAULT 0,
     ts TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recuerdos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    texto TEXT NOT NULL,
+    motor TEXT,
+    vector TEXT,
+    UNIQUE(tipo, texto)
 );
 CREATE TABLE IF NOT EXISTS ajustes_kv (
     clave TEXT PRIMARY KEY,
@@ -207,6 +217,20 @@ class Memoria:
 
     def borrar_atajo(self, frase: str) -> int:
         return self._ejecutar("DELETE FROM atajos WHERE frase = ?", (frase,)).rowcount
+
+    # ── memoria semántica ─────────────────────────────────────────
+    def guardar_recuerdo(self, tipo: str, texto: str, motor: str, vector: list[float] | None) -> None:
+        self._ejecutar(
+            "INSERT INTO recuerdos (ts, tipo, texto, motor, vector) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(tipo, texto) DO UPDATE SET motor = excluded.motor, vector = excluded.vector",
+            (ahora_iso(), tipo, texto, motor, json.dumps(vector) if vector is not None else None),
+        )
+
+    def recuerdos(self) -> list[sqlite3.Row]:
+        return self._consultar("SELECT * FROM recuerdos ORDER BY id")
+
+    def todas_las_notas(self) -> list[sqlite3.Row]:
+        return self._consultar("SELECT * FROM notas ORDER BY id")
 
     # ── clave/valor ───────────────────────────────────────────────
     def kv_get(self, clave: str, defecto: Any = None) -> Any:

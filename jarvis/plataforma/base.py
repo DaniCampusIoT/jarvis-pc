@@ -133,6 +133,10 @@ class Plataforma:
         }[accion]
         self._tecla_multimedia(tecla)
 
+    def dispositivos_audio(self) -> list[str] | None:
+        """Nombres de salidas de audio conectadas; None si no se puede saber."""
+        return None
+
     # ── pantalla y escritorio ─────────────────────────────────────
     def captura(self, destino: Path) -> Path:
         destino.mkdir(parents=True, exist_ok=True)

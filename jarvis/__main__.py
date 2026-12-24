@@ -26,13 +26,17 @@ from .settings import BASE_DIR, cargar_ajustes
 def _configurar_logs(ajustes, verbose: bool) -> None:
     carpeta = ajustes.ruta("logs")
     carpeta.mkdir(parents=True, exist_ok=True)
-    manejador = RotatingFileHandler(carpeta / "jarvis.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    consola = logging.StreamHandler()
-    consola.setLevel(logging.DEBUG if verbose else logging.WARNING)
+    manejadores: list[logging.Handler] = [
+        RotatingFileHandler(carpeta / "jarvis.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    ]
+    if sys.stderr is not None:  # con pythonw no hay consola
+        consola = logging.StreamHandler()
+        consola.setLevel(logging.DEBUG if verbose else logging.WARNING)
+        manejadores.append(consola)
     logging.basicConfig(
         level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s | %(levelname)s | %(threadName)s | %(message)s",
-        handlers=[manejador, consola],
+        handlers=manejadores,
     )
 
 
@@ -65,13 +69,19 @@ def diagnostico(ajustes) -> None:
         ("pyttsx3", "voz"), ("pynput", "atajos de teclado y teclas multimedia"), ("anthropic", "IA Claude"),
         ("psutil", "estado del sistema"), ("yaml", "config y rutinas"), ("pyperclip", "portapapeles"),
         ("mss", "capturas"), ("plyer", "notificaciones"), ("spotipy", "Spotify"),
+        ("openwakeword", "palabra de activación neuronal"), ("piper", "voz neuronal Piper"),
+        ("resemblyzer", "verificación de tu voz"), ("fastembed", "memoria semántica"),
+        ("pystray", "icono en la bandeja"), ("icalendar", "calendario con recurrencias"),
     ]:
         print(f"  {ok(modulo)} {modulo:15} {uso}")
     vosk = ajustes.ruta(ajustes.get("voz.vosk_modelo"))
     print(f"\nModelo Vosk: {'✔' if vosk.exists() else '✘'} {vosk}")
     print(f"Config:      {'✔' if (BASE_DIR / 'config.yaml').exists() else '· (por defecto)'} config.yaml")
     print(f"Rutinas:     {'✔' if ajustes.ruta('rutinas').exists() else '·'} {ajustes.ruta('rutinas')}")
+    piper = ajustes.ruta(ajustes.get("tts.piper_modelo"))
+    print(f"Voz Piper:   {'✔' if piper.exists() else '·'} {piper}")
     print(f"IA:          {ajustes.get('ia.proveedor')}")
+    print(f"Perfil:      {ajustes.get('perfil_activo') or 'por defecto'} · disponibles: {', '.join(ajustes.get('perfiles') or {}) or 'ninguno'}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -79,15 +89,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--solo-texto", action="store_true", help="sin micrófono ni voz")
     parser.add_argument("--sin-voz", action="store_true", help="no hablar (solo texto en pantalla)")
     parser.add_argument("--sin-ia", action="store_true", help="solo reglas locales")
+    parser.add_argument("--perfil", help="perfil de config.yaml (trabajo, casa...)")
     parser.add_argument("--enviar", metavar="ORDEN", help="envía una orden a un Jarvis en marcha")
     parser.add_argument("--diagnostico", action="store_true", help="comprueba la instalación")
+    parser.add_argument("--instalar-autoarranque", action="store_true", help="arrancar Jarvis al iniciar sesión")
+    parser.add_argument("--quitar-autoarranque", action="store_true")
     parser.add_argument("--config", type=Path, help="ruta a config.yaml")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
 
-    ajustes = cargar_ajustes(args.config)
+    ajustes = cargar_ajustes(args.config, args.perfil)
     if args.diagnostico:
         diagnostico(ajustes)
+        return 0
+    if args.instalar_autoarranque or args.quitar_autoarranque:
+        from . import instalar
+
+        if args.instalar_autoarranque:
+            print(f"Autoarranque instalado: {instalar.instalar(args.perfil or '')}")
+        else:
+            ruta = instalar.quitar()
+            print(f"Autoarranque quitado: {ruta}" if ruta else "No estaba instalado.")
         return 0
     if args.enviar:
         from .io.api_local import enviar_orden
@@ -100,11 +122,12 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     _configurar_logs(ajustes, args.verbose)
-    logging.info("Iniciando Jarvis %s", __version__)
+    logging.info("Iniciando Jarvis %s (perfil: %s)", __version__, ajustes.get("perfil_activo") or "por defecto")
 
     from . import skills  # noqa: F401  (registra comandos)
     from .core.asistente import Asistente
     from .core.memoria import Memoria
+    from .core.monitor import Monitor
     from .core.planificador import Planificador
     from .io import teclado
     from .io.tts import Voz
@@ -118,15 +141,44 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\rJarvis › {texto}\n", flush=True)
         tts.decir(texto)
 
+    def mostrar(texto: str) -> None:
+        print(f"\rJarvis › {texto}\n", flush=True)
+
     memoria = Memoria(ajustes.ruta("datos") / "jarvis.db")
-    asistente = Asistente(ajustes, memoria, salida=salida, con_ia=not args.sin_ia)
+    asistente = Asistente(ajustes, memoria, salida=salida, con_ia=not args.sin_ia, mostrar=mostrar)
     asistente.servicios["tts"] = tts
+    if tts.activada and ajustes.get("tts.streaming", True):
+        asistente.hablar_fragmento = tts.decir
 
     planificador = Planificador(asistente)
     asistente.servicios["planificador"] = planificador
-    cargar_rutinas(asistente)
-    asistente.agente.herramientas = asistente.registro.herramientas()
+    monitor = Monitor(asistente)
+    asistente.servicios["monitor"] = monitor
+
+    # Memoria semántica (en segundo plano: el modelo puede tardar en cargar)
+    if ajustes.get("memoria_semantica.activada", True):
+        def _cargar_semantica():
+            from .ia.semantica import MemoriaSemantica
+
+            try:
+                semantica = MemoriaSemantica(asistente.aj, asistente.memoria)
+                asistente.servicios["memoria_semantica"] = semantica
+                n = semantica.sincronizar()
+                logging.info("Memoria semántica lista (%d textos nuevos indexados).", n)
+            except Exception:
+                logging.exception("Memoria semántica no disponible")
+
+        threading.Thread(target=_cargar_semantica, name="semantica", daemon=True).start()
+
+    def recargar_perfil(_perfil: str) -> None:
+        cargar_rutinas(asistente)
+        asistente.agente.herramientas = asistente.registro.herramientas()
+
+    asistente.al_cambiar_perfil.append(recargar_perfil)
+    recargar_perfil(asistente.perfil)
     planificador.iniciar()
+    if ajustes.get("eventos.activados", True):
+        monitor.iniciar()
 
     def recibir(texto: str, origen: str) -> None:
         if origen in {"voz", "atajo", "seguimiento"}:
@@ -144,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
         if voz.preparar():
             voz.iniciar()
             asistente.servicios["voz"] = voz
+            from .ia.hablante import VerificadorVoz
+
+            asistente.servicios["verificador_voz"] = VerificadorVoz(ajustes)
         else:
             voz = None
 
@@ -152,20 +207,34 @@ def main(argv: list[str] | None = None) -> int:
         tts.silenciada = not tts.silenciada
         tts.parar()
 
-    teclado.iniciar_atajos(
-        ajustes,
-        {
-            "escuchar": (voz.escuchar_ya if voz else lambda: teclado.pedir_texto(recibir)),
-            "escribir": lambda: teclado.pedir_texto(recibir),
-            "silenciar": silenciar,
-        },
-    )
+    acciones = {
+        "escuchar": (voz.escuchar_ya if voz else lambda: teclado.pedir_texto(recibir)),
+        "escribir": lambda: teclado.pedir_texto(recibir),
+        "silenciar": silenciar,
+    }
+    teclado.iniciar_atajos(ajustes, acciones)
 
-    # API local
+    # API local y panel
     if ajustes.get("api.activada", True):
         from .io.api_local import iniciar_api
 
-        iniciar_api(ajustes.ruta("datos"), lambda t, o: asistente.procesar(t, o), int(ajustes.get("api.puerto", 8765)))
+        iniciar_api(ajustes.ruta("datos"), lambda t, o: asistente.procesar(t, o), int(ajustes.get("api.puerto", 8765)), asistente)
+
+    # Telegram
+    from .io.telegram import BotTelegram
+
+    bot = BotTelegram(ajustes, lambda t, o: asistente.procesar(t, o, hablar=False))
+    if bot.iniciar():
+        asistente.al_notificar.append(bot.avisar)
+
+    # Bandeja
+    bandeja = None
+    if ajustes.get("bandeja.activada", True):
+        from .io.bandeja import Bandeja
+
+        bandeja = Bandeja(asistente, acciones)
+        if not bandeja.iniciar():
+            bandeja = None
 
     nombre = ajustes.get("nombre_usuario")
     aviso = f"Jarvis listo, {nombre}."
@@ -184,9 +253,13 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         tts.esperar(timeout=5)
         planificador.detener()
+        monitor.detener()
+        bot.detener()
+        if bandeja:
+            bandeja.detener()
         if voz:
             voz.detener()
-        memoria.cerrar()
+        asistente.memoria.cerrar()
         logging.info("Jarvis finalizado.")
     return 0
 

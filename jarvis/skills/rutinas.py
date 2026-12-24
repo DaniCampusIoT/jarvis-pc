@@ -100,6 +100,20 @@ def cargar_rutinas(ctx) -> int:
             plan.automatizaciones.append(
                 Automatizacion(auto.get("nombre", ordenes[0]), str(auto["hora"]), _dias(auto.get("dias")), ordenes)
             )
+    monitor = ctx.servicios.get("monitor")
+    if monitor is not None:
+        from ..core.monitor import ReglaEvento
+
+        monitor.reglas = []
+        for ev in datos.get("eventos") or []:
+            ordenes = list(ev.get("ordenes") or [])
+            if ev.get("rutina"):
+                ordenes.append(str(ev["rutina"]))
+            if ev.get("evento") and ordenes:
+                monitor.reglas.append(ReglaEvento(
+                    evento=str(ev["evento"]), ordenes=ordenes, app=str(ev.get("app", "")),
+                    umbral=int(ev.get("umbral", 20)), nombre=str(ev.get("nombre", ev["evento"])),
+                ))
     logging.info("Rutinas cargadas: %d", len(rutinas))
     return len(rutinas)
 
@@ -169,6 +183,11 @@ def automatizar(ctx, orden: str, hora: str, dias: str = "todos"):
 def ver_automatizaciones(ctx):
     plan = ctx.servicios.get("planificador")
     autos = plan.automatizaciones if plan else []
-    if not autos:
+    monitor = ctx.servicios.get("monitor")
+    if not autos and not (monitor and monitor.reglas):
         return "No hay automatizaciones programadas."
-    return "Programado: " + "; ".join(f"{a.nombre} a las {a.hora}" for a in autos) + "."
+    texto = "Programado: " + "; ".join(f"{a.nombre} a las {a.hora}" for a in autos) + "."
+    monitor = ctx.servicios.get("monitor")
+    if monitor is not None and monitor.reglas:
+        texto += " Eventos: " + "; ".join(f"{r.nombre} ({r.evento.replace('_', ' ')})" for r in monitor.reglas) + "."
+    return texto

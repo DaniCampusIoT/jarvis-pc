@@ -19,6 +19,7 @@ from ..core.comandos import Resultado, comando, normalizar
 )
 def nota(ctx, texto: str):
     ctx.memoria.nueva_nota(texto)
+    ctx.indexar("nota", texto)
     return "Apuntado."
 
 
@@ -41,6 +42,7 @@ def leer_notas(ctx, cuantas: int = 5):
 )
 def tarea(ctx, texto: str):
     ctx.memoria.nueva_tarea(texto)
+    ctx.indexar("tarea", texto)
     return f"Tarea añadida: {texto}."
 
 
