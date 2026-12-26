@@ -68,6 +68,7 @@ class Asistente:
         self.origen_actual = "consola"
         self.salir = threading.Event()
         self.servicios: dict[str, Any] = {}  # temporizadores, scheduler, voz...
+        self.hablante: str | None = None  # quién dio la última orden por voz, si se reconoce
         self.al_responder: list[Callable[[str], None]] = []
         self.al_notificar: list[Callable[[str, str], None]] = []
         self.al_cambiar_perfil: list[Callable[[str], None]] = []
@@ -170,6 +171,7 @@ class Asistente:
             "recuerdos": recuerdos,
             "perfil": self.perfil,
             "situacion": self.situacion,
+            "hablante": self.hablante or "",
         }
 
     def reentrenar_habitos(self) -> None:

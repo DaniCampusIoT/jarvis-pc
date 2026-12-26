@@ -32,15 +32,25 @@ def ver_pantalla(ctx, pregunta: str = "Describe lo que hay en la pantalla"):
     categoria="seguridad", para_ia=False, ejemplos=["aprende mi voz"],
 )
 def entrenar_voz(ctx):
+    muestras = _grabar_muestras(ctx, "Di en voz alta")
+    if isinstance(muestras, Resultado):
+        return muestras
+    ctx.servicios["verificador_voz"].entrenar(muestras)
+    for m in muestras:
+        m.unlink(missing_ok=True)
+    return "Listo, ya reconozco tu voz. Solo tú podrás confirmar acciones sensibles hablando."
+
+
+def _grabar_muestras(ctx, inicio: str):
     verificador = ctx.servicios.get("verificador_voz")
     voz = ctx.servicios.get("voz")
     if verificador is None or not verificador.disponible:
-        return Resultado("Necesito el paquete resemblyzer para aprender tu voz.", ok=False)
+        return Resultado("Necesito el paquete resemblyzer para aprender voces (pip install resemblyzer).", ok=False)
     if voz is None or ctx.origen_actual not in {"voz", "atajo", "seguimiento"}:
-        return Resultado("Pídemelo por voz para que pueda escucharte.", ok=False)
+        return Resultado("Pídemelo por voz para que pueda escuchar.", ok=False)
     tts = ctx.servicios["tts"]
     frases = [
-        "Di en voz alta: Jarvis, enciende las luces del salón.",
+        f"{inicio}: Jarvis, enciende las luces del salón.",
         "Ahora: mañana tengo una reunión a las nueve.",
         "Y por último: me gusta escuchar música mientras trabajo.",
     ]
@@ -49,12 +59,70 @@ def entrenar_voz(ctx):
         tts.decir(frase)
         ruta = voz.grabar_muestra(ctx.aj.ruta("datos") / f"muestra_voz_{i}.wav")
         if ruta is None:
-            return Resultado("No te he oído bien. Probemos otra vez más tarde.", ok=False)
+            return Resultado("No he oído bien. Probemos otra vez más tarde.", ok=False)
         muestras.append(ruta)
-    verificador.entrenar(muestras)
+    return muestras
+
+
+@comando(
+    "aprender_voz_persona", "Aprende la voz de otra persona de casa para saber quién habla.",
+    parametros={"persona": "Nombre de la persona"},
+    patrones=[r"(aprende|entrena|registra|memoriza) la voz de (?P<persona>.+)"],
+    categoria="seguridad", para_ia=False, ejemplos=["aprende la voz de Ana"], prioridad=76,
+)
+def aprender_voz_persona(ctx, persona: str):
+    nombre = persona.strip().rstrip(".").title()
+    muestras = _grabar_muestras(ctx, f"{nombre}, di en voz alta")
+    if isinstance(muestras, Resultado):
+        return muestras
+    ctx.servicios["verificador_voz"].entrenar_persona(nombre, muestras)
     for m in muestras:
         m.unlink(missing_ok=True)
-    return "Listo, ya reconozco tu voz. Solo tú podrás confirmar acciones sensibles hablando."
+    return f"Encantado, {nombre}. Ya reconozco tu voz."
+
+
+@comando(
+    "quien_habla", "Dice de quién es la voz que acaba de hablar y qué voces conoce.",
+    patrones=[r"(quien soy|quien esta hablando|quien te habla|me reconoces|sabes quien soy)",
+              r"(que voces conoces|a quien conoces|que personas conoces)"],
+    categoria="seguridad", para_ia=False, prioridad=75,
+)
+def quien_habla(ctx):
+    verificador = ctx.servicios.get("verificador_voz")
+    if verificador is None or not verificador.disponible or not verificador.personas():
+        return "Aún no conozco ninguna voz. Di «aprende mi voz» o «aprende la voz de Ana»."
+    conocidas = verificador.personas()
+    lista = ", ".join(conocidas)
+    if ctx.origen_actual not in {"voz", "atajo", "seguimiento"}:
+        return f"Conozco {len(conocidas)} voces: {lista}."
+    if ctx.hablante:
+        return f"Eres {ctx.hablante}." if ctx.hablante != verificador.nombre_duenyo else f"Eres tú, {ctx.hablante}."
+    return f"No reconozco tu voz. Conozco a: {lista}."
+
+
+@comando(
+    "olvidar_voz_persona", "Olvida la voz de otra persona.",
+    parametros={"persona": "Nombre de la persona"},
+    patrones=[r"(olvida|borra) la voz de (?P<persona>.+)"],
+    categoria="seguridad", para_ia=False, prioridad=76,
+)
+def olvidar_voz_persona(ctx, persona: str):
+    verificador = ctx.servicios.get("verificador_voz")
+    olvidada = verificador.olvidar_persona(persona.strip().rstrip(".")) if verificador is not None and verificador.disponible else None
+    return f"He olvidado la voz de {olvidada}." if olvidada else f"No conocía la voz de {persona}."
+
+
+@comando(
+    "para_de_hablar", "Corta lo que está diciendo Jarvis.",
+    patrones=[r"(para|calla|vale para|para ya|ya vale|basta|stop|para de hablar|deja de hablar)( jarvis)?"],
+    categoria="basico", para_ia=False, prioridad=79,
+)
+def para_de_hablar(ctx):
+    tts = ctx.servicios.get("tts")
+    if tts is not None:
+        tts.interrumpir()
+        tts.reanudar()
+    return Resultado("", datos={"silencioso": True})
 
 
 @comando(

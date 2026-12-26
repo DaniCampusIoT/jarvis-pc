@@ -973,3 +973,125 @@ def test_eventos_rango_incluye_todo_el_dia(asistente, google_falso):
     ev = eventos_rango(asistente, datetime(2026, 12, 21), datetime(2026, 12, 28))
     assert ev[0]["todo_el_dia"] and ev[0]["fin"] == "2026-12-27T00:00"
     assert ev[1]["inicio"] == "2026-12-21T09:30" and ev[1]["enlace"] == "https://meet.google.com/a"
+
+
+# ── voz más natural ───────────────────────────────────────────────
+def test_fin_de_conversacion_y_alucinaciones():
+    from jarvis.io.voz_entrada import es_alucinacion, fin_de_conversacion
+
+    assert fin_de_conversacion("Gracias") and fin_de_conversacion("vale, gracias") and fin_de_conversacion("nada más")
+    assert not fin_de_conversacion("gracias, ahora pon música") and not fin_de_conversacion("pon música")
+    assert es_alucinacion("Subtítulos realizados por la comunidad de Amara.org") and es_alucinacion("...")
+    assert not es_alucinacion("pon música")
+
+
+def test_voz_interrumpida_descarta_lo_pendiente():
+    from jarvis.io.tts import Voz
+
+    v = Voz.__new__(Voz)
+    v._descartando = False
+    v.parar = lambda: None
+    import queue
+
+    v._cola = queue.Queue()
+    v.interrumpir()
+    assert v._descartando
+    v.reanudar()
+    assert not v._descartando
+
+
+def test_identificar_hablante(tmp_path):
+    import numpy as np
+
+    from jarvis.ia.hablante import VerificadorVoz
+
+    datos = json.loads(json.dumps(DEFAULTS))
+    datos["rutas"] = {k: str(tmp_path / k) for k in DEFAULTS["rutas"]}
+    datos["nombre_usuario"] = "Dani"
+    v = VerificadorVoz(Ajustes(datos))
+    v.disponible, v._np = True, np
+    huellas = {"dani": np.array([1.0, 0, 0]), "ana": np.array([0, 1.0, 0]), "x": np.array([0.05, 0.99, 0])}
+    v._embedding = lambda ruta: huellas[ruta.stem.split("_")[0]]
+    muestras = [tmp_path / "dani_1.wav"]
+    v.entrenar(muestras)
+    v.entrenar_persona("Ana", [tmp_path / "ana_1.wav"])
+    assert set(v.personas()) == {"Dani", "Ana"} and v.identifica
+    assert v.identificar(tmp_path / "x.wav")[0] == "Ana"
+    assert v.olvidar_persona("ana") == "Ana" and v.personas() == ["Dani"]
+
+
+@pytest.mark.parametrize("frase,comando", [
+    ("aprende la voz de Ana", "aprender_voz_persona"), ("quién soy", "quien_habla"),
+    ("olvida la voz de Ana", "olvidar_voz_persona"), ("para", "para_de_hablar"),
+    ("haz una copia de seguridad", "copia_seguridad"), ("cuándo fue la última copia", "estado_copias"),
+    ("limpia el PC", "limpiar_pc"), ("hay actualizaciones", "actualizaciones"), ("revisa el PC", "informe_mantenimiento"),
+    ("avísame si esto baja de 80 euros", "vigilar_precio"), ("avísame cuando cambie https://a.es/b", "vigilar_pagina"),
+    ("qué precios estás vigilando", "ver_vigilancias"), ("deja de vigilar los auriculares", "dejar_de_vigilar"),
+])
+def test_enrutado_bloques_5_6_7(frase, comando):
+    r = REGISTRO.emparejar(frase)
+    assert r and r[0].nombre == comando
+
+
+# ── copias y mantenimiento ────────────────────────────────────────
+def test_copia_espejo_incremental(tmp_path):
+    import os
+
+    from jarvis.core.mantenimiento import espejo
+
+    src, dst, pap = tmp_path / "src", tmp_path / "dst", tmp_path / "pap"
+    (src / "sub").mkdir(parents=True)
+    (src / "a.txt").write_text("hola")
+    (src / "sub" / "b.txt").write_text("mundo")
+    (src / "node_modules").mkdir()
+    (src / "node_modules" / "x.js").write_text("no")
+    c = espejo(src, dst, pap)
+    assert c["copiados"] == 2 and (dst / "sub" / "b.txt").read_text() == "mundo" and not (dst / "node_modules").exists()
+    assert espejo(src, dst, pap)["copiados"] == 0
+    (src / "a.txt").write_text("hola de nuevo")
+    os.utime(src / "a.txt", (1e9, 1e9))
+    (src / "sub" / "b.txt").unlink()
+    c = espejo(src, dst, pap)
+    assert c["copiados"] == 1 and c["retirados"] == 1 and (pap / "sub" / "b.txt").exists() and not (dst / "sub").exists()
+
+
+def test_copia_programada_y_destino(asistente, tmp_path):
+    from jarvis.core.mantenimiento import Mantenimiento, _dias_validos
+
+    assert _dias_validos("entre semana") == set(range(5)) and _dias_validos("sábado") == {5}
+    m = Mantenimiento(asistente)
+    assert "No hay destino" in m.comprobar_destino()
+    asistente.aj.datos["copias"]["destino"] = str(tmp_path / "copias")
+    asistente.aj.datos["copias"]["hora"] = "03:00"
+    lanzadas = []
+    m.lanzar_copia = lambda: lanzadas.append(1)
+    m.tick(datetime(2026, 12, 28, 2, 0))
+    assert not lanzadas
+    m.tick(datetime(2026, 12, 28, 9, 0))
+    m.tick(datetime(2026, 12, 28, 10, 0))
+    assert lanzadas == [1]
+
+
+# ── vigilancias ───────────────────────────────────────────────────
+def test_extraer_precios():
+    from jarvis.core.vigilancias import numero, precio_de
+
+    assert [numero(x) for x in ["1.299,95 €", "1,299.95", "79,9", "1.299"]] == [1299.95, 1299.95, 79.9, 1299.0]
+    ld = '<script type="application/ld+json">{"@type":"Product","offers":{"price":"89.99"}}</script>'
+    assert precio_de(ld) == 89.99
+    assert precio_de('<meta property="product:price:amount" content="45,50">') == 45.5
+    assert precio_de("<p>Ahora solo 1.234,56 € con envío</p>") == 1234.56
+
+
+def test_vigilancia_avisa_al_bajar(asistente):
+    from jarvis.core.vigilancias import Vigilancia, Vigilante
+
+    avisos = []
+    asistente.notificar = lambda texto, **kw: avisos.append(texto)
+    vg = Vigilante(asistente)
+    precios = iter(["100 €", "85 €", "79 €", "78 €", "90 €", "70 €"])
+    vg._pagina = lambda url: f"<p>{next(precios)}</p>"
+    v = Vigilancia(id="1", url="https://t.es/p", tipo="precio", umbral=80, descripcion="auriculares")
+    for i in range(6):
+        vg.revisar(v, avisar=i > 0)
+    assert len(avisos) == 2 and "79" in avisos[0] and "70" in avisos[1]

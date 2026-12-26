@@ -42,7 +42,10 @@ DEFAULTS: dict[str, Any] = {
         "whisper_device": "cpu",
         # Tras responder, sigue escuchando unos segundos sin palabra
         # de activación para encadenar órdenes ("modo conversación").
-        "seguimiento_segundos": 0,
+        "seguimiento_segundos": 6,
+        # Decir la palabra de activación mientras Jarvis habla le corta.
+        "interrumpir": True,
+        "oww_umbral_interrupcion": 0.6,
         "cooldown_segundos": 2,
         # auto | openwakeword | vosk. openWakeWord trae "hey_jarvis" y admite
         # modelos propios (.onnx) entrenados con tu voz.
@@ -105,6 +108,9 @@ DEFAULTS: dict[str, Any] = {
         # Con una huella de voz entrenada ("aprende mi voz"), las acciones
         # sensibles solo se confirman por voz si la voz es la tuya.
         "verificar_voz": True,
+        # Con varias voces aprendidas («aprende la voz de Ana»), saber quién habla.
+        "identificar_hablante": True,
+        "umbral_identificar": 0.72,
         "umbral_voz": 0.75,
     },
     "memoria_semantica": {
@@ -146,6 +152,15 @@ DEFAULTS: dict[str, Any] = {
     "permisos": {"categorias_bloqueadas": []},
     "api": {"activada": True, "puerto": 8765},
     "spotify": {"mercado": "ES"},
+    # Copias de seguridad incrementales. destino: carpeta de un disco externo o de
+    # Google Drive/OneDrive/Dropbox, o "rclone:remoto:ruta". hora "" = solo a mano.
+    "copias": {"carpetas": ["documentos", "escritorio", "imagenes"], "destino": "", "hora": "", "dias": "todos",
+               "excluir": [], "conservar_borrados_dias": 30},
+    "mantenimiento": {"aviso_disco_pct": 90, "dias_temporales": 7,
+                      "informe_semanal": {"activado": True, "dia": "lunes", "hora": "10:00"}},
+    # Navegador de Jarvis (Playwright). ejecutable: Chromium propio si hace falta.
+    "navegador": {"ejecutable": ""},
+    "vigilancias": {"intervalo_minutos": 60},
     # Modo agente: encargos largos en segundo plano.
     "encargos": {"max_pasos": 40, "max_busquedas_web": 10, "simultaneos": 2, "carpeta": "", "enviar_por_telegram": True},
     # Búsqueda dentro de tus documentos (índice local en data/documentos.db).

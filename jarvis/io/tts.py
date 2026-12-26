@@ -8,7 +8,8 @@ Motores:
   * ``pyttsx3`` — voces del sistema (SAPI5 en Windows, eSpeak en Linux).
 
 Todas las frases pasan por una cola. Mientras habla, ``hablando`` está
-activo para que el micrófono ignore la propia voz de Jarvis.
+activo para que el micrófono ignore la propia voz de Jarvis (salvo la
+palabra de activación, que le interrumpe: ver ``interrumpir``).
 """
 
 from __future__ import annotations
@@ -97,6 +98,7 @@ class Voz:
         self.silenciada = False
         self.hablando = threading.Event()
         self._cola: queue.Queue[str | None] = queue.Queue()
+        self._descartando = False  # tras una interrupción, hasta la siguiente orden
         self._motor = None
         self._hilo = threading.Thread(target=self._bucle, name="tts", daemon=True)
         self._hilo.start()
@@ -138,9 +140,23 @@ class Voz:
     def motor(self) -> str:
         return self._motor.nombre if self._motor else "ninguno"
 
+    @property
+    def ocupada(self) -> bool:
+        """Hablando o con frases pendientes."""
+        return self.hablando.is_set() or not self._cola.empty()
+
     def decir(self, texto: str) -> None:
-        if texto:
+        if texto and not self._descartando:
             self._cola.put(texto)
+
+    def interrumpir(self) -> None:
+        """Le cortan («Jarvis…» o el atajo): calla ya y descarta lo que quede de esa respuesta."""
+        self._descartando = True
+        self.parar()
+        logging.info("Voz interrumpida.")
+
+    def reanudar(self) -> None:
+        self._descartando = False
 
     def esperar(self, timeout: float = 30) -> None:
         """Bloquea hasta que termine de hablar."""

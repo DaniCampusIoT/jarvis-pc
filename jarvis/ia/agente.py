@@ -58,6 +58,7 @@ Contexto actual:
 - Lo que el usuario te pidió recordar: {hechos}
 - Costumbres aprendidas: {habitos}
 - Recuerdos relacionados con esta petición (notas y conversaciones pasadas): {recuerdos}
+- Quién te habla ahora (reconocido por la voz): {hablante}
 """
 
 AlFragmento = Callable[[str], None]
@@ -152,6 +153,7 @@ class Agente:
             hechos=ctx.get("hechos") or "nada todavía",
             habitos=ctx.get("habitos") or "aún no hay datos",
             recuerdos=ctx.get("recuerdos") or "ninguno",
+            hablante=ctx.get("hablante") or "el usuario (o no se ha reconocido la voz)",
         )
 
     def _recordar_turno(self, usuario: str, respuesta: str) -> None:
