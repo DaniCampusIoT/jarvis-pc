@@ -100,14 +100,58 @@ class EntradaVoz:
         modelos = [str(self.aj.ruta(m)) if m.endswith((".onnx", ".tflite")) else m
                    for m in self.aj.get("voz.oww_modelos", ["hey_jarvis"])]
         try:
-            if hasattr(openwakeword, "utils"):
-                openwakeword.utils.download_models([m for m in modelos if "/" not in m and "\\" not in m])
-            self._oww = Model(wakeword_models=modelos, inference_framework="onnx")
+            modelos = self._rutas_oww(openwakeword, modelos)
+            try:
+                self._oww = Model(wakeword_models=modelos, inference_framework="onnx")
+            except TypeError:  # openWakeWord 0.4 usa otro nombre de argumento
+                self._oww = Model(wakeword_model_paths=modelos)
             self.wake_disponible = True
             logging.info("Palabra de activación: openWakeWord %s", modelos)
         except Exception as error:
             logging.warning("openWakeWord no se pudo cargar: %s", error)
             self._oww = None
+
+    @staticmethod
+    def _rutas_oww(openwakeword, modelos: list[str]) -> list[str]:
+        """Convierte nombres ("hey_jarvis") en rutas de los modelos incluidos.
+
+        Según la versión, openWakeWord trae los modelos dentro del paquete
+        (0.4/0.5) o hay que descargarlos (0.6+ con utils.download_models).
+        """
+        nombres = [m for m in modelos if not m.endswith((".onnx", ".tflite"))]
+        if not nombres:
+            return modelos
+
+        def incluidos() -> list[str]:
+            try:
+                return list(openwakeword.get_pretrained_model_paths("onnx"))
+            except TypeError:
+                return list(openwakeword.get_pretrained_model_paths())
+
+        def buscar(nombre: str) -> str | None:
+            for ruta in incluidos():
+                if Path(ruta).name.startswith(nombre) and Path(ruta).exists():
+                    return ruta
+            return None
+
+        if any(buscar(n) is None for n in nombres):
+            try:
+                import openwakeword.utils as utilidades
+
+                if hasattr(utilidades, "download_models"):
+                    utilidades.download_models(nombres)
+            except Exception as error:
+                logging.warning("No se pudieron descargar los modelos de openWakeWord: %s", error)
+        rutas = []
+        for m in modelos:
+            if m in nombres:
+                ruta = buscar(m)
+                if ruta is None:
+                    raise FileNotFoundError(f"modelo de activación '{m}' no encontrado")
+                rutas.append(ruta)
+            else:
+                rutas.append(m)
+        return rutas
 
     def iniciar(self) -> None:
         if not self.disponible:
@@ -267,6 +311,16 @@ class EntradaVoz:
         bloques = self._grabar()
         return self._guardar_wav(bloques, ruta) if bloques else None
 
+    def _a_float32(self, bloques: list[bytes]):
+        """PCM 16 bits → float32 en [-1, 1] a 16 kHz, como espera Whisper."""
+        import numpy as np
+
+        audio = np.frombuffer(b"".join(bloques), dtype=np.int16).astype(np.float32) / 32768.0
+        if self.sr != 16000 and len(audio):
+            n = int(len(audio) * 16000 / self.sr)
+            audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
+        return audio
+
     def _grabar_y_transcribir(self) -> str:
         bloques = self._grabar()
         if not bloques:
@@ -274,8 +328,10 @@ class EntradaVoz:
         ruta = self._guardar_wav(bloques, self.aj.ruta("logs") / "ultima_orden.wav")
         self.ultimo_audio = ruta
         try:
+            # Se pasa el audio ya decodificado: así faster-whisper no usa PyAV
+            # (algunas combinaciones de versiones de PyAV fallan al abrir el WAV).
             segmentos, info = self._whisper.transcribe(
-                str(ruta), beam_size=5, vad_filter=True, condition_on_previous_text=False
+                self._a_float32(bloques), beam_size=5, vad_filter=True, condition_on_previous_text=False
             )
             texto = " ".join(s.text.strip() for s in segmentos).strip()
             logging.info("Whisper [%s %.2f]: %s", info.language, info.language_probability, texto)
