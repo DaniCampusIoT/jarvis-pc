@@ -61,7 +61,7 @@ def normalizar(texto: str) -> str:
 
 
 # Parámetros cuyo valor se toma del texto original (con mayúsculas y tildes).
-TEXTO_LIBRE = {"texto", "dato", "etiqueta", "consulta", "tema"}
+TEXTO_LIBRE = {"texto", "dato", "etiqueta", "consulta", "tema", "valor", "titulo", "busqueda"}
 
 
 @dataclass

@@ -194,6 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     asistente.servicios["planificador"] = planificador
     monitor = Monitor(asistente)
     asistente.servicios["monitor"] = monitor
+    from .core.vigilante import VigilanteGoogle
+
+    vigilante = VigilanteGoogle(asistente)
+    asistente.servicios["vigilante_google"] = vigilante
 
     # Memoria semántica (en segundo plano: el modelo puede tardar en cargar)
     if ajustes.get("memoria_semantica.activada", True):
@@ -219,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     planificador.iniciar()
     if ajustes.get("eventos.activados", True):
         monitor.iniciar()
+    vigilante.iniciar()  # no hace nada hasta que conectes Google
 
     def recibir(texto: str, origen: str) -> None:
         if origen in {"voz", "atajo", "seguimiento"}:
@@ -300,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         tts.esperar(timeout=3)
         planificador.detener()
         monitor.detener()
+        vigilante.detener()
         bot.detener()
         if bandeja:
             bandeja.detener()
