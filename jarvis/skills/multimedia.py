@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import urllib.parse
 
 from ..core.comandos import comando
 
@@ -54,6 +56,7 @@ def _spotify(ctx):
     categoria="multimedia", ejemplos=["pon música de Queen", "reproduce Bohemian Rhapsody"], prioridad=20,
 )
 def spotify(ctx, consulta: str, tipo: str = ""):
+    consulta = re.sub(r"\s+en spotify$", "", consulta.strip(), flags=re.I)
     tipo = {"lista": "playlist", "musica de": "artist", "algo de": "artist", "canciones de": "artist"}.get(tipo, tipo or "track")
     try:
         sp = _spotify(ctx)
@@ -73,6 +76,12 @@ def spotify(ctx, consulta: str, tipo: str = ""):
             return f"Reproduciendo {item['name']}, de {autores}."
         sp.start_playback(device_id=activo["id"], context_uri=item["uri"])
         return f"Reproduciendo {item['name']}."
+    except RuntimeError as error:
+        if "credenciales" not in str(error):
+            raise
+        ctx.plataforma.abrir_url("spotify:search:" + urllib.parse.quote(consulta))
+        return (f"Te he abierto la búsqueda de {consulta} en Spotify. Para que lo reproduzca yo directamente, "
+                "añade las credenciales de Spotify en .env.")
     except Exception as error:
         logging.exception("Spotify: %s", error)
         return "No he podido controlar Spotify. Necesitas Premium, la app abierta y la autorización hecha."

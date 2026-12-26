@@ -36,13 +36,16 @@ con IA opcional, memoria persistente y aprendizaje de tus costumbres.
 | Sistema | "estado del sistema", "qué programa consume más", "bloquea el PC", "suspende", "apaga el PC" / "cancela el apagado", "haz una captura", "¿tengo internet?" |
 | Apps y archivos | "abre Spotify" (detecta las apps instaladas), "cierra chrome", "abre descargas", "busca el archivo presupuesto", "ordena las descargas" |
 | Multimedia | "volumen al 40", "sube el volumen", "pausa", "siguiente canción", "pon música de Queen" (Spotify) |
-| Web | "busca recetas de paella", "pon en YouTube lofi", "abre github.com", "quién fue Cervantes" (Wikipedia), "qué tiempo hace en Madrid", "noticias" |
+| Web | "busca recetas de paella", "pon en YouTube lofi" (abre el primer vídeo), "abre github.com", "quién fue Cervantes" (Wikipedia), "qué tiempo hace en Madrid", "noticias" |
 | Tiempo | "temporizador de 10 minutos para la pasta" (varios a la vez), "cuánto queda", "recuérdame mañana a las 9 llamar a Ana", "qué recordatorios tengo" |
 | Productividad | "apunta comprar pilas", "añade tarea enviar el informe", "qué tareas tengo", "he terminado el informe", "escribe …" (teclea por ti), "lee el portapapeles" |
 | Memoria | "recuerda que mi equipo es el Betis", "qué sabes de mí", "qué suelo hacer", "qué podría automatizar", "qué atajos has aprendido" |
 | Rutinas | "modo trabajo", "automatiza noticias a las 8:30 entre semana", "recarga rutinas" |
 | Pantalla | "¿qué pone aquí?", "resume esta página", "tradúceme esta ventana", "explícame este error" |
-| Integraciones | "qué tengo hoy", "agenda de la semana", "¿tengo correos nuevos?", "enciende la luz del salón", "cómo está el sensor de temperatura" |
+| Gmail y Calendar | "¿tengo correos nuevos?", "léeme el último correo", "resume el correo de Ana", "busca correos de Amazon", "qué tengo mañana", "crea un evento dentista mañana a las 10" |
+| GitHub | "notificaciones de GitHub", "mis pull requests", "mis issues", "crea una issue en usuario/repo …", "abre usuario/repo" |
+| Manejar apps | "cambia a Teams", "silencia el micro en Teams", "quita la cámara", "cuelga", "levanta la mano", "me gusta en Spotify", "pantalla completa en YouTube", "pulsa control shift m", "¿qué suena?" |
+| Integraciones | "agenda de la semana", "enciende la luz del salón", "cómo está el sensor de temperatura" |
 | Contexto y perfiles | "modo no molestar", "modo reunión", "modo normal", "cambia al perfil trabajo", "en qué perfil estoy" |
 | Memoria semántica | "¿qué te dije sobre el viaje?", "busca en mis notas el wifi" |
 | Voz y panel | "aprende mi voz", "olvida mi voz", "abre el panel" |
@@ -166,10 +169,26 @@ Eventos: `inicio`, `bateria_baja` (`umbral`), `cargador_conectado/desconectado`,
 
 | Integración | config.yaml (`integraciones:`) | .env |
 |---|---|---|
+| Gmail y Google Calendar | — (ver abajo) | — |
+| GitHub | — | `GITHUB_TOKEN` (o `python -m jarvis --conectar github`, que usa `gh`) |
 | Calendario | `calendarios_ics: [url iCal secreta]` | — |
 | Correo | `correo: {imap, smtp, usuario}` | `JARVIS_CORREO_PASSWORD` (contraseña de aplicación) |
 | Home Assistant | `home_assistant: {url, entidades}` | `HA_TOKEN` |
 | Telegram | `telegram: {activado: true, chats_permitidos: [tu chat_id]}` | `TELEGRAM_BOT_TOKEN` |
+
+**Google (Gmail y Calendar)**: en [Google Cloud Console](https://console.cloud.google.com/)
+crea un proyecto, habilita *Gmail API* y *Google Calendar API*, configura la pantalla de
+consentimiento (tipo *Externo*, añádete como usuario de prueba) y crea un *ID de cliente OAuth*
+de tipo *App de escritorio*. Descarga el JSON como `data/google_credentials.json` y ejecuta
+`python -m jarvis --conectar google`. El permiso queda en `data/google_token.json` (solo en tu
+equipo); para retirarlo borra ese archivo o revócalo en tu cuenta de Google. Enviar correos e
+invitar a otras personas siempre pide confirmación.
+
+**Manejar otras apps**: Jarvis trae la ventana al frente y pulsa el atajo de cada acción
+(`apps_acciones` en config.yaml). En Linux con Wayland las apps nativas solo aceptan teclas
+simuladas con [ydotool](https://github.com/ReimuNotMoe/ydotool) (`sudo apt install ydotool`
+y el servicio `ydotoold` en marcha); Teams, Chrome y Spotify suelen ir por XWayland y funcionan
+con `wmctrl`/`xdotool`.
 
 Con Telegram, escribe a tu bot: si tu chat no está autorizado te responde con su
 `chat_id` para que lo añadas. Los avisos (temporizadores, recordatorios) también llegan al móvil.

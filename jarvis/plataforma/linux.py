@@ -11,6 +11,24 @@ from pathlib import Path
 from .base import NoSoportado, Plataforma, ejecutar, existe, lanzar
 
 
+# Códigos de tecla de Linux (input-event-codes.h) para ydotool.
+_CODIGOS = {"esc": 1, "backspace": 14, "tab": 15, "enter": 28, "ctrl": 29, "shift": 42, "alt": 56, "space": 57,
+            "alt_gr": 100, "home": 102, "up": 103, "page_up": 104, "left": 105, "right": 106, "end": 107, "down": 108,
+            "page_down": 109, "delete": 111, "cmd": 125, "-": 12, "=": 13, "+": 13, ",": 51, ".": 52, "/": 53, ";": 39}
+_CODIGOS.update({str(n): 2 + (n - 1) % 10 for n in range(10)})
+_CODIGOS.update({c: 16 + i for i, c in enumerate("qwertyuiop")})
+_CODIGOS.update({c: 30 + i for i, c in enumerate("asdfghjkl")})
+_CODIGOS.update({c: 44 + i for i, c in enumerate("zxcvbnm")})
+_CODIGOS.update({f"f{n}": 58 + n for n in range(1, 11)} | {"f11": 87, "f12": 88})
+
+
+def codigo_linux(tecla: str) -> int:
+    try:
+        return _CODIGOS[tecla]
+    except KeyError:
+        raise NoSoportado(f"No sé pulsar «{tecla}» con ydotool.") from None
+
+
 def es_wayland() -> bool:
     return bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
 
@@ -191,6 +209,36 @@ class PlataformaLinux(Plataforma):
             ejecutar(["playerctl", {"play_pause": "play-pause", "siguiente": "next", "anterior": "previous"}[accion]])
         else:
             super().multimedia(accion)
+
+    def pulsar_teclas(self, teclas: list[str]) -> None:
+        # En Wayland las apps nativas no aceptan teclas simuladas por X11: se usa ydotool.
+        if es_wayland() and existe("ydotool"):
+            codigos = [codigo_linux(t) for t in teclas]
+            ejecutar(["ydotool", "key"] + [f"{c}:1" for c in codigos] + [f"{c}:0" for c in reversed(codigos)])
+            return
+        super().pulsar_teclas(teclas)
+
+    def enfocar_app(self, nombre: str) -> bool:
+        nombre = nombre.lower()
+        if existe("xdotool") and not es_wayland():
+            for criterio in ("--class", "--name"):
+                r = ejecutar(["xdotool", "search", "--onlyvisible", criterio, nombre, "windowactivate"], comprobar=False)
+                if r.returncode == 0:
+                    return True
+        if existe("wmctrl"):
+            # wmctrl también llega a las ventanas XWayland (Teams, Chrome, Spotify suelen serlo)
+            r = ejecutar(["wmctrl", "-a", nombre], comprobar=False)
+            if r.returncode == 0:
+                return True
+        return False
+
+    def que_suena(self) -> str | None:
+        if not existe("playerctl"):
+            return None
+        estado = ejecutar(["playerctl", "status"], comprobar=False).stdout.strip()
+        if estado != "Playing":
+            return ""
+        return ejecutar(["playerctl", "metadata", "--format", "{{artist}} - {{title}}"], comprobar=False).stdout.strip(" -\n")
 
     def notificar(self, titulo: str, mensaje: str) -> None:
         if existe("notify-send"):

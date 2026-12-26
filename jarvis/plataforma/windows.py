@@ -117,3 +117,55 @@ class PlataformaWindows(Plataforma):
 
         revisar(raiz)
         return apps
+
+    # ── ventanas ──────────────────────────────────────────────────
+    def _ventanas(self) -> list[tuple[int, str, str]]:
+        """(hwnd, título, proceso) de las ventanas visibles."""
+        import ctypes
+        from ctypes import wintypes
+
+        import psutil
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        ventanas: list[tuple[int, str, str]] = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def visitar(hwnd, _):
+            if user32.IsWindowVisible(hwnd):
+                largo = user32.GetWindowTextLengthW(hwnd)
+                if largo:
+                    buf = ctypes.create_unicode_buffer(largo + 1)
+                    user32.GetWindowTextW(hwnd, buf, largo + 1)
+                    pid = wintypes.DWORD()
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    try:
+                        proceso = psutil.Process(pid.value).name().lower().removesuffix(".exe")
+                    except psutil.Error:
+                        proceso = ""
+                    ventanas.append((hwnd, buf.value, proceso))
+            return True
+
+        user32.EnumWindows(visitar, 0)
+        return ventanas
+
+    def enfocar_app(self, nombre: str) -> bool:
+        import ctypes
+
+        nombre = nombre.lower()
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        candidatas = [v for v in self._ventanas() if nombre in v[2] or nombre in v[1].lower()]
+        if not candidatas:
+            return False
+        hwnd = candidatas[0][0]
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        # Windows solo deja robar el foco tras una pulsación: un Alt «fantasma» lo desbloquea.
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        return bool(user32.SetForegroundWindow(hwnd))
+
+    def que_suena(self) -> str | None:
+        # Spotify muestra «Artista - Canción» como título mientras suena.
+        for _, titulo, proceso in self._ventanas():
+            if proceso == "spotify":
+                return titulo if " - " in titulo else ""
+        return None
