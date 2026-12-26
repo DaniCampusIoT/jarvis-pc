@@ -660,3 +660,27 @@ def test_github_con_token(monkeypatch):
     texto = gh.github_notificaciones(None)
     assert "jarvis-pc: Arreglar voz (te piden revisión)" in texto
     assert pedidas[0].get_header("Authorization") == "Bearer x"
+
+
+def test_leer_correo_resume_con_ia(asistente, monkeypatch):
+    import base64
+
+    import jarvis.skills.google as g
+    cuerpo = "Hola Dani,\u034f \u200c " + "te escribo por la factura de diciembre. " * 30
+    mensaje = {"id": "1", "payload": {"mimeType": "text/plain", "headers": [
+        {"name": "From", "value": "Ana <ana@ejemplo.com>"}, {"name": "Subject", "value": "Factura"}],
+        "body": {"data": base64.urlsafe_b64encode(cuerpo.encode()).decode()}}}
+
+    class Sesion:
+        def request(self, metodo, url, **kw):
+            datos = {"messages": [{"id": "1"}]} if url.endswith("/messages") else mensaje
+            return type("R", (), {"status_code": 200, "content": b"x", "json": lambda s: datos})()
+
+    pedido = []
+    monkeypatch.setattr(g, "conectado", lambda ctx: True)
+    monkeypatch.setattr(g, "sesion", lambda ctx: Sesion())
+    monkeypatch.setattr(asistente.agente, "resumir", lambda texto, instr: pedido.append(texto) or "Ana te manda la factura.")
+    r = asistente.procesar("Léeme el último correo y resúmemelo")
+    assert r == "Correo de Ana, «Factura». Ana te manda la factura."
+    assert "\u034f" not in pedido[0] and "\u200c" not in pedido[0]
+    assert "te escribo por la factura" in asistente.procesar("léeme el último correo completo")
