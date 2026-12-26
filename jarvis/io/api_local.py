@@ -182,7 +182,7 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
     try:
         servidor = ThreadingHTTPServer(("127.0.0.1", puerto), Manejador)
     except OSError as error:
-        logging.warning("API local no iniciada en el puerto %s: %s", puerto, error)
+        logging.warning("API local no iniciada en el puerto %s (¿hay otro Jarvis en marcha?): %s", puerto, error)
         return None
     threading.Thread(target=servidor.serve_forever, name="api-local", daemon=True).start()
     logging.info("API local y panel en http://127.0.0.1:%s/", puerto)

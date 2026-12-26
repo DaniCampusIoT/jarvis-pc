@@ -13,9 +13,11 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import logging
+import os
 import signal
 import sys
 import threading
+import warnings
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -122,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     _configurar_logs(ajustes, args.verbose)
+    # onnxruntime avisa de que no hay GPU (CUDA) aunque use la CPU sin problema.
+    warnings.filterwarnings("ignore", message=".*CUDAExecutionProvider.*")
     logging.info("Iniciando Jarvis %s (perfil: %s)", __version__, ajustes.get("perfil_activo") or "por defecto")
 
     from . import skills  # noqa: F401  (registra comandos)
@@ -243,7 +247,13 @@ def main(argv: list[str] | None = None) -> int:
     asistente.decir(aviso)
     print(f"Atajos: escuchar {ajustes.get('atajos.escuchar')} · escribir {ajustes.get('atajos.escribir')} · silenciar {ajustes.get('atajos.silenciar')}")
 
-    signal.signal(signal.SIGINT, lambda *_: asistente.salir.set())
+    def al_interrumpir(*_):
+        if asistente.salir.is_set():  # segundo Ctrl+C: salida inmediata
+            os._exit(130)
+        print("\nCerrando Jarvis… (Ctrl+C otra vez para forzar)", flush=True)
+        asistente.salir.set()
+
+    signal.signal(signal.SIGINT, al_interrumpir)
     try:
         if teclado.hay_terminal():
             hilo = threading.Thread(target=teclado.bucle_consola, args=(recibir, asistente.salir), name="consola", daemon=True)
@@ -251,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
         while not asistente.salir.wait(0.5):
             pass
     finally:
-        tts.esperar(timeout=5)
+        tts.esperar(timeout=3)
         planificador.detener()
         monitor.detener()
         bot.detener()
@@ -261,6 +271,11 @@ def main(argv: list[str] | None = None) -> int:
             voz.detener()
         asistente.memoria.cerrar()
         logging.info("Jarvis finalizado.")
+        logging.shutdown()
+        sys.stdout.flush()
+        # Algunas librerías (bandeja, audio) dejan hilos vivos que impedirían
+        # cerrar el proceso y dejarían ocupado el puerto de la API.
+        os._exit(0)
     return 0
 
 

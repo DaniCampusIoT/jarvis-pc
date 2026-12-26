@@ -176,6 +176,12 @@ class Agente:
 # ─────────────────────────────────────────────────────────────────
 #  Claude (Anthropic)
 # ─────────────────────────────────────────────────────────────────
+SIN_CREDENCIALES = (
+    "No tengo credenciales de Claude. Ejecuta 'ant auth login' o pon ANTHROPIC_API_KEY en el archivo .env "
+    "y reiníciame. Mientras, las órdenes básicas siguen funcionando."
+)
+
+
 class AgenteAnthropic(Agente):
     nombre = "anthropic"
 
@@ -307,6 +313,13 @@ class AgenteAnthropic(Agente):
             return RespuestaIA("El servicio de IA ha devuelto un error.", llamadas, ok=False)
         except a.APIConnectionError:
             return RespuestaIA("No tengo conexión con la IA. Las órdenes básicas siguen funcionando.", llamadas, ok=False)
+        except TypeError as error:
+            if "authentication" not in str(error).lower():
+                raise
+            # El SDK no encuentra credenciales: se desactiva la IA hasta reiniciar.
+            logging.warning("Claude sin credenciales: %s", error)
+            self.disponible = False
+            return RespuestaIA(SIN_CREDENCIALES, llamadas, ok=False)
 
     def ver_imagen(self, ruta: Path, pregunta: str) -> str:
         if not self.disponible:

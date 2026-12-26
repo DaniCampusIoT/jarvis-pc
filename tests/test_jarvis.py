@@ -432,3 +432,29 @@ def _puerto_libre() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def test_error_interno_no_tumba_la_consola(asistente):
+    def roto(*a, **k):
+        raise TypeError('"Could not resolve authentication method."')
+
+    asistente.agente.disponible = True
+    asistente.agente.responder = roto
+    asistente.procesar("cuéntame un chiste")
+    assert "error interno" in asistente.dichos[-1]
+    assert asistente.procesar("qué hora es").startswith("Son las")
+
+
+def test_claude_sin_credenciales(asistente, monkeypatch):
+    anthropic = pytest.importorskip("anthropic")
+    from jarvis.ia.agente import SIN_CREDENCIALES, AgenteAnthropic
+
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HOME", "/nonexistent")
+    agente = AgenteAnthropic(asistente.aj, asistente.registro.herramientas(), lambda consulta: {})
+    if not agente.disponible:
+        return  # esta versión del SDK ya falla al crear el cliente
+    respuesta = agente.responder("hola", lambda *a: "")
+    assert respuesta.texto == SIN_CREDENCIALES and not agente.disponible
+    del anthropic

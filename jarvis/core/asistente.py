@@ -264,6 +264,10 @@ class Asistente:
             self.ocupado.set()
             try:
                 res, via = self._procesar(texto, origen, hablar)
+            except Exception:
+                # Un fallo en una orden nunca debe tumbar la consola ni la voz.
+                logging.exception("Error procesando %r", texto)
+                res = Resultado("Ha habido un error interno con esa orden. Lo tienes en logs/jarvis.log.", ok=False)
             finally:
                 self.ocupado.clear()
             if not hablar:
