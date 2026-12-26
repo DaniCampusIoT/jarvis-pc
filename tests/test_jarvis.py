@@ -691,3 +691,100 @@ def test_leer_correo_resume_con_ia(asistente, monkeypatch):
 def test_redactar_no_teclea(frase):
     encontrado = REGISTRO.emparejar(frase)
     assert encontrado is None or encontrado[0].nombre != "dictar"
+
+
+# ── Bloque 1: responder, archivar, reuniones y avisos ──────────────────────
+
+class GoogleFalso:
+    """Imita las respuestas de Gmail y Calendar que usa Jarvis."""
+
+    def __init__(self, mensajes=None, eventos=None):
+        self.mensajes = mensajes or {}
+        self.eventos = eventos or []
+        self.enviado = []
+
+    def request(self, metodo, url, **kw):
+        self.enviado.append((metodo, url, kw))
+        if url.endswith("/messages") and metodo == "GET":
+            datos = {"messages": [{"id": i} for i in self.mensajes], "resultSizeEstimate": len(self.mensajes)}
+        elif "/messages/" in url and metodo == "GET":
+            datos = self.mensajes[url.rsplit("/", 1)[1]]
+        elif url.endswith("/events") and metodo == "GET":
+            datos = {"items": self.eventos}
+        else:
+            datos = {}
+        return type("R", (), {"status_code": 200, "content": b"x", "json": lambda s: datos})()
+
+
+def _msg(i, de, asunto, **extra):
+    cab = [{"name": "From", "value": de}, {"name": "Subject", "value": asunto}, {"name": "Message-ID", "value": f"<{i}@x>"}]
+    return {"id": i, "threadId": "hilo" + i, "payload": {"headers": cab + [{"name": k, "value": v} for k, v in extra.items()]}}
+
+
+@pytest.fixture
+def google_falso(monkeypatch):
+    import jarvis.skills.google as g
+    falso = GoogleFalso()
+    monkeypatch.setattr(g, "conectado", lambda ctx: True)
+    monkeypatch.setattr(g, "sesion", lambda ctx: falso)
+    return falso
+
+
+def test_responder_correo_en_el_hilo(asistente, google_falso):
+    import base64
+    import email
+
+    google_falso.mensajes = {"7": _msg("7", "Ana <ana@x.com>", "Cena")}
+    r = asistente.procesar("contesta a Ana que el lunes me va bien")
+    assert "Voy a responder a Ana («Re: Cena») con: «El lunes me va bien»" in r
+    assert not any(u.endswith("/send") for _, u, _ in google_falso.enviado)
+    assert asistente.procesar("confirma") == "Respuesta enviada a Ana."
+    _, _, kw = google_falso.enviado[-1]
+    correo = email.message_from_bytes(base64.urlsafe_b64decode(kw["json"]["raw"]))
+    assert kw["json"]["threadId"] == "hilo7" and correo["In-Reply-To"] == "<7@x>" and correo["To"] == "Ana <ana@x.com>"
+
+
+def test_archivar_pide_confirmacion_si_son_muchos(asistente, google_falso):
+    google_falso.mensajes = {str(i): {} for i in range(8)}
+    r = asistente.procesar("archiva los de Glassdoor")
+    assert "Voy a archivar 8 correos (Glassdoor in:inbox)" in r
+    assert asistente.procesar("confirma") == "He archivado 8 correos."
+    _, url, kw = google_falso.enviado[-1]
+    assert url.endswith("/batchModify") and kw["json"]["removeLabelIds"] == ["INBOX"] and len(kw["json"]["ids"]) == 8
+
+
+def test_enlace_reunion():
+    from jarvis.skills.google import enlace_reunion
+    assert enlace_reunion({"hangoutLink": "https://meet.google.com/abc"}) == "https://meet.google.com/abc"
+    teams = {"description": "Únete: <https://teams.microsoft.com/l/meetup-join/19%3ameeting_X/0?context=1> gracias"}
+    assert enlace_reunion(teams).startswith("https://teams.microsoft.com/l/meetup-join/19%3ameeting_X")
+    assert enlace_reunion({"location": "Sala 3"}) is None
+
+
+def test_avisos_de_correo_por_voz(asistente):
+    assert "Vale, te avisaré cuando llegue un correo de Ana" in asistente.procesar("avísame cuando me escriba Ana")
+    asistente.procesar("avísame de los correos sobre factura")
+    assert asistente.procesar("de qué correos me avisas") == "Te aviso de los correos de Ana y sobre factura."
+    from jarvis.skills.google import consulta_importantes, leer_avisos
+    assert consulta_importantes(leer_avisos(asistente)) == "is:unread in:inbox newer_than:2d {from:Ana subject:factura}"
+    assert asistente.procesar("deja de avisarme de Ana") == "Ya no te aviso de Ana."
+
+
+def test_vigilante_avisa_una_vez(asistente, google_falso, monkeypatch):
+    from jarvis.core.vigilante import VigilanteGoogle
+
+    avisos = []
+    monkeypatch.setattr(asistente, "notificar", lambda texto, titulo="Jarvis", hablar=True: avisos.append(texto))
+    asistente.procesar("avísame cuando me escriba Ana")
+    ahora = datetime(2026, 12, 28, 9, 52)
+    google_falso.mensajes = {"1": _msg("1", "Ana <a@x.com>", "Viejo")}
+    google_falso.eventos = [{"id": "r1", "summary": "Daily", "start": {"dateTime": "2026-12-28T10:00:00"},
+                             "hangoutLink": "https://meet.google.com/xyz"}]
+    v = VigilanteGoogle(asistente)
+    v.revisar(ahora)  # primera vez: el correo que ya había no se avisa; la reunión sí
+    assert avisos == ["«Daily» empieza en 8 minutos. Di «únete a la reunión» para entrar."]
+    google_falso.mensajes["2"] = _msg("2", "Ana <a@x.com>", "Planes")
+    v.revisar(ahora + timedelta(minutes=2))
+    assert avisos[-1] == "Correo nuevo de Ana: Planes." and len(avisos) == 2
+    VigilanteGoogle(asistente).revisar(ahora + timedelta(minutes=4))  # tras reiniciar no repite
+    assert len(avisos) == 2

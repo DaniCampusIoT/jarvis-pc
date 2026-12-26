@@ -42,7 +42,9 @@ con IA opcional, memoria persistente y aprendizaje de tus costumbres.
 | Memoria | "recuerda que mi equipo es el Betis", "qué sabes de mí", "qué suelo hacer", "qué podría automatizar", "qué atajos has aprendido" |
 | Rutinas | "modo trabajo", "automatiza noticias a las 8:30 entre semana", "recarga rutinas" |
 | Pantalla | "¿qué pone aquí?", "resume esta página", "tradúceme esta ventana", "explícame este error" |
-| Gmail y Calendar | "¿tengo correos nuevos?", "léeme el último correo", "resume el correo de Ana", "busca correos de Amazon", "qué tengo mañana", "crea un evento dentista mañana a las 10" |
+| Gmail | "¿tengo correos nuevos?", "léeme el último correo y resúmelo", "busca correos de Amazon", "contesta a Ana que el lunes me va bien", "archiva los de Glassdoor", "marca como leídos los de Amazon" |
+| Avisos de correo | "avísame cuando me escriba Ana", "avísame de los correos sobre factura", "de qué correos me avisas", "deja de avisarme de Ana" |
+| Calendar y reuniones | "qué tengo mañana", "crea un evento dentista mañana a las 10", "cuál es mi próxima reunión", "únete a la reunión" (abre el enlace de Meet/Teams/Zoom); aviso automático 10 minutos antes |
 | GitHub | "notificaciones de GitHub", "mis pull requests", "mis issues", "crea una issue en usuario/repo …", "abre usuario/repo" |
 | Manejar apps | "cambia a Teams", "silencia el micro en Teams", "quita la cámara", "cuelga", "levanta la mano", "me gusta en Spotify", "pantalla completa en YouTube", "pulsa control shift m", "¿qué suena?" |
 | Integraciones | "agenda de la semana", "enciende la luz del salón", "cómo está el sensor de temperatura" |
@@ -182,7 +184,9 @@ consentimiento (tipo *Externo*, añádete como usuario de prueba) y crea un *ID 
 de tipo *App de escritorio*. Descarga el JSON como `data/google_credentials.json` y ejecuta
 `python -m jarvis --conectar google`. El permiso queda en `data/google_token.json` (solo en tu
 equipo); para retirarlo borra ese archivo o revócalo en tu cuenta de Google. Enviar correos e
-invitar a otras personas siempre pide confirmación.
+invitar a otras personas siempre pide confirmación, igual que responder un correo o archivar más de 5.
+Cada 2 minutos Jarvis mira si ha llegado un correo de tu lista de avisos y si alguna reunión empieza
+pronto (ajustes en `google:` de config.yaml).
 
 **Manejar otras apps**: Jarvis trae la ventana al frente y pulsa el atajo de cada acción
 (`apps_acciones` en config.yaml). En Linux con Wayland las apps nativas solo aceptan teclas

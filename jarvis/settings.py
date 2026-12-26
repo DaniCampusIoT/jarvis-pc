@@ -146,6 +146,12 @@ DEFAULTS: dict[str, Any] = {
     "permisos": {"categorias_bloqueadas": []},
     "api": {"activada": True, "puerto": 8765},
     "spotify": {"mercado": "ES"},
+    "google": {
+        "intervalo_minutos": 2,          # cada cuánto mira correo y calendario
+        "avisos_correo": True,           # avisar de correos de la lista («avísame cuando me escriba Ana»)
+        "aviso_reuniones_minutos": 10,   # 0 para no avisar antes de las reuniones
+        "correo_importante": {"remitentes": [], "palabras": [], "importantes_de_gmail": False},
+    },
     # Atajos de teclado de cada app para «silencia el micro en Teams», etc.
     # Jarvis trae la app al frente y pulsa la combinación. Puedes añadir apps
     # y acciones en config.yaml (se fusionan con estas).

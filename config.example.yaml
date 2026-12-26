@@ -86,6 +86,15 @@ perfiles:
   casa:
     tts: {velocidad: 165}
 
+# Google (tras python -m jarvis --conectar google)
+google:
+  intervalo_minutos: 2
+  aviso_reuniones_minutos: 10      # 0 = no avisar antes de las reuniones
+  correo_importante:               # también se edita por voz: «avísame cuando me escriba Ana»
+    remitentes: []                 # nombres, correos o dominios (@empresa.com)
+    palabras: []                   # palabras del asunto
+    importantes_de_gmail: false    # además, los que Gmail marca como importantes
+
 # Acciones con nombre en otras apps ("silencia el micro en Teams", "me gusta en
 # Spotify"): Jarvis trae la app al frente y pulsa el atajo. Añade o cambia las tuyas.
 apps_acciones:
