@@ -114,10 +114,13 @@ DEFAULTS: dict[str, Any] = {
         "ollama_modelo": "nomic-embed-text",
     },
     "contexto": {
-        # Detectar reuniones/juegos por los procesos abiertos.
+        # Reunión: otra app está usando el micrófono (Teams, Zoom, Meet en el
+        # navegador...). Tener Teams abierto no basta. Juego: uno de estos
+        # procesos (nombre exacto, sin .exe) está en marcha.
         "deteccion_automatica": True,
-        "apps_reunion": ["zoom", "teams", "webex", "skype", "gotomeeting", "jitsi"],
-        "apps_juego": ["steam_app", "epicgameslauncher", "eldenring", "cs2", "valorant", "minecraft", "league of legends"],
+        "ignorar_microfono": ["pavucontrol", "gnome-control-center", "easyeffects", "pipewire", "wireplumber",
+                              "pulseaudio", "obs", "audacity"],
+        "apps_juego": ["gamescope", "eldenring", "cs2", "valorant-win64-shipping", "minecraft", "league of legends"],
         # En reunión: no habla (solo notificaciones) y no escucha la palabra de activación.
         "reunion_pausa_microfono": True,
     },

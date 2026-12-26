@@ -10,9 +10,9 @@ Eventos (se configuran en ``rutinas.yaml`` → ``eventos:``):
     auriculares_conectados / auriculares_desconectados
     red_conectada / red_desconectada         hay / deja de haber Internet
 
-Contexto: si hay una app de videollamada abierta, Jarvis entra en modo
-reunión (no habla, no escucha "oye Jarvis"); con un juego, modo juego
-(sin sugerencias). Al cerrarlas vuelve al modo normal.
+Contexto: si otra aplicación está usando el micrófono (una videollamada),
+Jarvis entra en modo reunión (no habla, no escucha "oye Jarvis"); con un
+juego, modo juego (sin sugerencias). Al terminar vuelve al modo normal.
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ class Monitor:
         self._parar = threading.Event()
         self._estado: dict = {}
         self.situacion_manual = False
+        self._detectado = "normal"
 
     # ── contexto ──────────────────────────────────────────────────
     def fijar_situacion(self, situacion: str, manual: bool = False) -> None:
@@ -59,18 +60,38 @@ class Monitor:
             for fn in self.asistente.al_cambiar_situacion:
                 fn(situacion)
 
-    def _detectar_situacion(self, procesos: set[str]) -> None:
-        if self.situacion_manual or not self.aj.get("contexto.deteccion_automatica", True):
+    def detectar(self, estado: dict) -> str:
+        """Qué situación sugiere el estado del equipo."""
+        microfono = estado.get("microfono")
+        if microfono:
+            ignorar = [a.lower() for a in self.aj.get("contexto.ignorar_microfono", []) or []]
+            if any(not any(i in app for i in ignorar) for app in microfono):
+                return "reunion"
+        juegos = {a.lower() for a in self.aj.get("contexto.apps_juego", []) or []}
+        if juegos & set(estado.get("procesos", set())):
+            return "juego"
+        return "normal"
+
+    def _detectar_situacion(self, estado: dict) -> None:
+        if not self.aj.get("contexto.deteccion_automatica", True):
             return
-
-        def hay(apps) -> bool:
-            return any(a.lower() in p for a in apps or [] for p in procesos)
-
-        nueva = "reunion" if hay(self.aj.get("contexto.apps_reunion")) else "juego" if hay(self.aj.get("contexto.apps_juego")) else "normal"
-        if nueva != self.asistente.situacion and self.asistente.situacion in {"normal", "reunion", "juego"}:
+        nueva = self.detectar(estado)
+        # Solo se actúa cuando cambia lo detectado: si el usuario dice
+        # "modo normal" en mitad de una llamada, se respeta hasta que acabe.
+        if nueva == self._detectado:
+            return
+        self._detectado = nueva
+        if self.situacion_manual:  # un modo elegido a mano no se toca
+            return
+        if nueva != self.asistente.situacion:
             self.fijar_situacion(nueva)
-            avisos = {"reunion": "Parece que estás en una reunión: me quedo callado.", "juego": "Modo juego: sin interrupciones.",
-                      "normal": "Vuelvo al modo normal."}
+            avisos = {
+                "reunion": "Otra aplicación está usando el micrófono: modo reunión, me quedo callado. "
+                           "Di o escribe 'modo normal' para desactivarlo.",
+                "juego": "Modo juego: sin interrupciones.",
+                "normal": "Vuelvo al modo normal.",
+            }
+            self.asistente._mostrar(avisos[nueva])
             self.asistente.plataforma.notificar("Jarvis", avisos[nueva])
 
     # ── bucle ─────────────────────────────────────────────────────
@@ -102,6 +123,7 @@ class Monitor:
         bateria = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
         if bateria is not None:
             estado["bateria"] = (bateria.percent, bateria.power_plugged)
+        estado["microfono"] = self.asistente.plataforma.apps_usando_microfono()
         estado["discos"] = {d.mountpoint for d in psutil.disk_partitions(all=False)}
         audio = self.asistente.plataforma.dispositivos_audio()
         if audio is not None:
@@ -124,7 +146,7 @@ class Monitor:
         """Compara con la revisión anterior y dispara los eventos. Devuelve los eventos."""
         estado = estado if estado is not None else self.leer_estado()
         previo, self._estado = self._estado, estado
-        self._detectar_situacion(estado.get("procesos", set()))
+        self._detectar_situacion(estado)
         if not previo:
             return []
         eventos: list[tuple[str, dict]] = []

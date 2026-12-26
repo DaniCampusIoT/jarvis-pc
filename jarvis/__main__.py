@@ -86,6 +86,25 @@ def diagnostico(ajustes) -> None:
     print(f"Perfil:      {ajustes.get('perfil_activo') or 'por defecto'} · disponibles: {', '.join(ajustes.get('perfiles') or {}) or 'ninguno'}")
 
 
+def probar_voz(ajustes) -> int:
+    """Prueba cada motor de voz por separado y dice qué falla."""
+    from .io.tts import MotorPiper, MotorPyttsx3
+
+    funciona = False
+    for clase in (MotorPiper, MotorPyttsx3):
+        try:
+            motor = clase(ajustes)
+            print(f"{clase.nombre}: hablando…", flush=True)
+            motor.decir(f"Hola, soy Jarvis. Esta es la voz {clase.nombre}.")
+            print(f"  ✔ {clase.nombre} ha terminado. Si no has oído nada, revisa la salida de audio del sistema.")
+            funciona = True
+        except Exception as error:
+            print(f"  ✘ {clase.nombre}: {type(error).__name__}: {error}")
+    preferido = ajustes.get("tts.motor", "auto")
+    print(f"Motor configurado (tts.motor): {preferido}. En auto se usa Piper si funciona; si no, pyttsx3.")
+    return 0 if funciona else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="jarvis", description="Asistente de escritorio por voz y teclado.")
     parser.add_argument("--solo-texto", action="store_true", help="sin micrófono ni voz")
@@ -94,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--perfil", help="perfil de config.yaml (trabajo, casa...)")
     parser.add_argument("--enviar", metavar="ORDEN", help="envía una orden a un Jarvis en marcha")
     parser.add_argument("--diagnostico", action="store_true", help="comprueba la instalación")
+    parser.add_argument("--probar-voz", action="store_true", help="dice una frase de prueba por los altavoces")
     parser.add_argument("--instalar-autoarranque", action="store_true", help="arrancar Jarvis al iniciar sesión")
     parser.add_argument("--quitar-autoarranque", action="store_true")
     parser.add_argument("--config", type=Path, help="ruta a config.yaml")
@@ -104,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.diagnostico:
         diagnostico(ajustes)
         return 0
+    if args.probar_voz:
+        return probar_voz(ajustes)
     if args.instalar_autoarranque or args.quitar_autoarranque:
         from . import instalar
 

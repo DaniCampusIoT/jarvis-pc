@@ -137,6 +137,10 @@ class Plataforma:
         """Nombres de salidas de audio conectadas; None si no se puede saber."""
         return None
 
+    def apps_usando_microfono(self) -> list[str] | None:
+        """Programas (sin contar Jarvis) que graban del micrófono; None si no se puede saber."""
+        return None
+
     # ── pantalla y escritorio ─────────────────────────────────────
     def captura(self, destino: Path) -> Path:
         destino.mkdir(parents=True, exist_ok=True)

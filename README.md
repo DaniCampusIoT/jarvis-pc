@@ -20,7 +20,7 @@ con IA opcional, memoria persistente y aprendizaje de tus costumbres.
 - 🧩 **Integraciones**: calendario (iCal de Google/Outlook), correo, Home Assistant y Telegram
   para darle órdenes desde el móvil.
 - ⚡ **Disparadores por evento**: al conectar auriculares, abrir una app, bajar la batería, meter un USB...
-- 🤫 **Contexto**: detecta videollamadas (modo reunión) y juegos; o di "modo no molestar".
+- 🤫 **Contexto**: si otra app usa el micrófono (una videollamada) entra en modo reunión; también detecta juegos. O di "modo no molestar".
 - 🗂️ **Memoria semántica**: "¿qué te dije sobre el viaje?" busca por significado en notas y conversaciones.
 - 👥 **Perfiles** (trabajo/casa) con ajustes, rutinas, memoria y permisos propios.
 - 🖥️ **Bandeja del sistema y panel web** con historial, costumbres (automatízalas con un clic) y editor de rutinas.
@@ -91,9 +91,10 @@ pip install -r requirements.txt
 
 ### Modelo de palabra de activación y voz
 
-- Con `openwakeword` instalado, Jarvis usa su modelo neuronal "hey jarvis" (menos falsos
-  positivos). Puedes entrenar uno propio y poner su ruta en `voz.oww_modelos`.
-- Si no, descarga [vosk-model-small-es-0.42](https://alphacephei.com/vosk/models) en `models/`.
+- Descarga [vosk-model-small-es-0.42](https://alphacephei.com/vosk/models) en `models/` para
+  "oye Jarvis" en español (acepta pronunciaciones como "yarvis" o "jarbis").
+- Con `openwakeword` instalado se usa además su modelo "hey jarvis" (en inglés). Puedes
+  entrenar uno propio y poner su ruta en `voz.oww_modelos`.
 - Sin ninguno, la voz funciona igual con el atajo push-to-talk (`Ctrl+Alt+J`).
 - Voz neuronal: `pip install piper-tts` y descarga una voz española de
   [piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES)

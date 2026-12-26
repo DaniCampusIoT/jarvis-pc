@@ -10,6 +10,23 @@ from pathlib import Path
 from .base import NoSoportado, Plataforma, ejecutar, existe, lanzar
 
 
+def apps_de_source_outputs(texto: str, pid_propio: int) -> list[str]:
+    """Extrae los programas que graban audio de la salida de ``pactl list source-outputs``."""
+    apps: list[str] = []
+    for bloque in texto.split("Source Output #")[1:]:
+        props: dict[str, str] = {}
+        for linea in bloque.splitlines():
+            clave, sep, valor = linea.strip().partition(" = ")
+            if sep:
+                props[clave] = valor.strip().strip('"')
+        if props.get("application.process.id") == str(pid_propio):
+            continue
+        nombre = props.get("application.process.binary") or props.get("application.name") or ""
+        if nombre:
+            apps.append(nombre.lower())
+    return apps
+
+
 class PlataformaLinux(Plataforma):
     nombre = "linux"
 
@@ -112,6 +129,14 @@ class PlataformaLinux(Plataforma):
             return None
         res = ejecutar(["pactl", "list", "sinks"], comprobar=False, timeout=5)
         return [linea.split(":", 1)[1].strip() for linea in res.stdout.splitlines() if linea.strip().startswith("Description:")]
+
+    def apps_usando_microfono(self) -> list[str] | None:
+        if not existe("pactl"):
+            return None
+        res = ejecutar(["pactl", "list", "source-outputs"], comprobar=False, timeout=5)
+        if res.returncode != 0:
+            return None
+        return apps_de_source_outputs(res.stdout, os.getpid())
 
     def multimedia(self, accion: str) -> None:
         if existe("playerctl"):

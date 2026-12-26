@@ -26,6 +26,28 @@ from pathlib import Path
 from typing import Callable
 
 
+def _fonetica(palabra: str) -> str:
+    """Forma aproximada de cómo suena una palabra en español."""
+    import unicodedata
+
+    p = "".join(c for c in unicodedata.normalize("NFD", palabra.lower()) if unicodedata.category(c) != "Mn")
+    for a, b in (("ll", "j"), ("y", "j"), ("h", ""), ("v", "b"), ("z", "s"), ("ch", "j"), ("g", "j"), ("x", "j")):
+        p = p.replace(a, b)
+    return p
+
+
+def es_activacion(texto: str, palabras: list[str], parecido: float = 0.75) -> bool:
+    """¿Contiene el texto la palabra de activación, aunque se haya transcrito mal?"""
+    from difflib import SequenceMatcher
+
+    objetivos = {_fonetica(p.split()[-1]) for p in palabras if p.strip()}
+    for palabra in texto.split():
+        f = _fonetica(palabra)
+        if len(f) >= 4 and any(SequenceMatcher(None, f, o).ratio() >= parecido for o in objetivos):
+            return True
+    return False
+
+
 class EntradaVoz:
     def __init__(self, ajustes, voz_salida, al_recibir: Callable[[str, str], None], al_activar: Callable[[], None]):
         self.aj = ajustes
@@ -70,10 +92,12 @@ class EntradaVoz:
         motor = self.aj.get("voz.motor_activacion", "auto")
         if motor in {"auto", "openwakeword"}:
             self._preparar_oww(obligatorio=motor == "openwakeword")
-        if self._oww is not None:
+        if motor == "openwakeword" and self._oww is not None:
             self.disponible = True
             return True
 
+        # Vosk entiende "oye Jarvis" en español; el modelo "hey_jarvis" de
+        # openWakeWord es inglés. En modo auto se usan los dos a la vez.
         ruta = self.aj.ruta(self.aj.get("voz.vosk_modelo"))
         try:
             from vosk import Model, SetLogLevel
@@ -82,10 +106,11 @@ class EntradaVoz:
             if ruta.exists():
                 self._vosk = Model(str(ruta))
                 self.wake_disponible = True
-            else:
+            elif not self.wake_disponible:
                 logging.warning("Sin modelo Vosk en %s: solo push-to-talk.", ruta)
         except ImportError:
-            logging.warning("Vosk no instalado: solo push-to-talk.")
+            if not self.wake_disponible:
+                logging.warning("Vosk no instalado: solo push-to-talk.")
         self.disponible = True
         return True
 
@@ -228,11 +253,12 @@ class EntradaVoz:
         umbral_oww = float(self.aj.get("voz.oww_umbral", 0.5))
         if self._oww is not None:
             self._oww.reset()
-        elif self._vosk is not None:
+        if self._vosk is not None:
             from vosk import KaldiRecognizer
 
-            gramatica = json.dumps([*palabras, "[unk]"], ensure_ascii=False)
-            reconocedor = KaldiRecognizer(self._vosk, self.sr, gramatica)
+            # Sin gramática: "jarvis" puede no estar en el vocabulario español,
+            # así que se reconoce libre y se compara por parecido ("yarvis", "jarbis"...).
+            reconocedor = KaldiRecognizer(self._vosk, self.sr)
 
         while not self._parar.is_set():
             if self.forzar.is_set():
@@ -256,16 +282,19 @@ class EntradaVoz:
                 if mejor[1] >= umbral_oww:
                     logging.info("Activación detectada: %s (%.2f)", mejor[0], mejor[1])
                     return "voz"
-                continue
             if reconocedor is None:
                 continue
             if reconocedor.AcceptWaveform(datos):
                 texto = json.loads(reconocedor.Result()).get("text", "")
+                final = True
             else:
                 texto = json.loads(reconocedor.PartialResult()).get("partial", "")
-            if any(p in texto for p in palabras):
+                final = False
+            if texto and es_activacion(texto, palabras):
                 logging.info("Activación detectada: %s", texto)
                 return "voz"
+            if final and texto:
+                logging.debug("Vosk oyó: %s", texto)
         return None
 
     def _grabar(self) -> list[bytes]:
