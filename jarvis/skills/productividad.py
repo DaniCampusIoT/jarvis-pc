@@ -94,7 +94,8 @@ def copiar(ctx, texto: str):
 @comando(
     "dictar", "Escribe un texto con el teclado en la ventana activa, como si lo tecleara el usuario.",
     parametros={"texto": "Texto a escribir"},
-    patrones=[r"(escribe|dicta|teclea) (?P<texto>.+)"],
+    patrones=[r"(escribe|dicta|teclea) (?!(un |una |el |la |le |les )?(correo|email|e-mail|mail|mensaje|whatsapp|tuit|tweet|"
+              r"issue|evento|nota|recordatorio|respuesta|carta)\b)(?!(a|al|a la) \w+ (diciendo|que)\b)(?P<texto>.+)"],
     categoria="productividad", ejemplos=["escribe hola, ¿qué tal?"], prioridad=40,
 )
 def dictar(ctx, texto: str):
