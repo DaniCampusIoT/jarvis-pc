@@ -10,7 +10,9 @@ voz:
   whisper_modelo: small        # tiny | base | small | medium | large-v3
   whisper_device: cpu          # cuda si tienes GPU NVIDIA
   umbral_silencio_rms: 300     # sube si corta antes de tiempo, baja si no corta
-  seguimiento_segundos: 6      # tras responder, escucha sin "oye Jarvis" (0 = no)
+  seguimiento_segundos: 6      # tras responder, escucha sin "oye Jarvis" (0 = no); "gracias" cierra la conversación
+  interrumpir: true            # di "Jarvis" mientras habla para cortarle
+  oww_umbral_interrupcion: 0.6 # más alto = menos cortes por su propia voz en los altavoces
   motor_activacion: auto       # auto (Vosk en español + openWakeWord) | openwakeword | vosk
   oww_modelos: [hey_jarvis]    # o la ruta a tu propio modelo .onnx/.tflite
   oww_umbral: 0.5
@@ -44,6 +46,8 @@ seguridad:
   retraso_apagado_segundos: 30
   verificar_voz: true          # tras "aprende mi voz", solo tu voz confirma acciones sensibles
   umbral_voz: 0.75
+  identificar_hablante: true   # con "aprende la voz de Ana", sabe quién le habla
+  umbral_identificar: 0.72
 
 memoria_semantica:
   activada: true
@@ -111,6 +115,28 @@ encargos:
   simultaneos: 2
   carpeta: ""                 # por defecto Documentos/Informes de Jarvis
   enviar_por_telegram: true
+
+# Copias de seguridad incrementales (solo copia lo nuevo; lo borrado se guarda 30 días
+# en .borrados/). destino: carpeta de un disco externo, de Google Drive/OneDrive/Dropbox,
+# o "rclone:miremoto:Copias" (rclone config). hora: "" = solo cuando lo pidas.
+copias:
+  carpetas: [documentos, escritorio, imagenes]   # o rutas: ~/proyectos
+  destino: ""                                    # p. ej. /media/usuario/DiscoCopias
+  hora: "03:00"
+  dias: todos                                    # todos | entre semana | lunes y jueves...
+  excluir: [node_modules, .venv]
+  conservar_borrados_dias: 30
+
+mantenimiento:
+  aviso_disco_pct: 90
+  dias_temporales: 7
+  informe_semanal: {activado: true, dia: lunes, hora: "10:00"}
+
+# Precios y páginas vigiladas ("avísame si esto baja de 80 euros").
+vigilancias: {intervalo_minutos: 60}
+
+# Navegador de Jarvis (pip install playwright && python -m playwright install chromium).
+navegador: {ejecutable: ""}
 
 # Acciones con nombre en otras apps ("silencia el micro en Teams", "me gusta en
 # Spotify"): Jarvis trae la app al frente y pulsa el atajo. Añade o cambia las tuyas.

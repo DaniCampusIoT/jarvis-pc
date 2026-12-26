@@ -117,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--instalar-autoarranque", action="store_true", help="arrancar Jarvis al iniciar sesión")
     parser.add_argument("--quitar-autoarranque", action="store_true")
     parser.add_argument("--conectar", choices=["google", "github"], help="conecta una cuenta (abre el navegador)")
+    parser.add_argument("--navegador", nargs="?", const="https://www.google.com", metavar="URL",
+                        help="abre el navegador de Jarvis para que inicies sesión en tus webs")
     parser.add_argument("--config", type=Path, help="ruta a config.yaml")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
@@ -131,6 +133,16 @@ def main(argv: list[str] | None = None) -> int:
         from .skills.google import conectar
 
         print(conectar(ajustes.ruta("datos")))
+        return 0
+    if args.navegador:
+        from .core.navegador import Navegador, SinNavegador
+
+        try:
+            Navegador(ajustes).sesion_manual(args.navegador)
+        except SinNavegador as error:
+            print(error)
+            return 1
+        print("Sesiones guardadas en data/navegador_sesion.json (solo en tu equipo).")
         return 0
     if args.conectar == "github":
         import shutil
@@ -230,12 +242,40 @@ def main(argv: list[str] | None = None) -> int:
     from .skills.documentos import indexar_en_segundo_plano
 
     indexar_en_segundo_plano(asistente)
+    from .skills.mantenimiento import servicio as mantenimiento
+
+    mantenimiento(asistente).iniciar()
+    from .skills.navegador import vigilante as vigilancias
+
+    vigilancias(asistente).iniciar()
+
+    from .io.voz_entrada import fin_de_conversacion
 
     def recibir(texto: str, origen: str) -> None:
-        if origen in {"voz", "atajo", "seguimiento"}:
-            print(f"\rtú (voz) › {texto}", flush=True)
+        por_voz = origen in {"voz", "atajo", "seguimiento"}
+        if por_voz and voz is not None:
+            identificador = asistente.servicios.get("verificador_voz")
+            anterior = asistente.hablante
+            if identificador is not None and identificador.identifica and voz.ultimo_audio is not None:
+                try:
+                    asistente.hablante = identificador.identificar(voz.ultimo_audio)[0]
+                except Exception:
+                    logging.exception("Identificando la voz")
+                    asistente.hablante = None
+                # En la conversación continua solo se sigue a quien estaba hablando
+                # (la tele o alguien de fondo no cuela órdenes sin palabra de activación).
+                if origen == "seguimiento" and anterior and asistente.hablante != anterior:
+                    logging.info("Seguimiento ignorado: habla %s y la conversación era con %s.", asistente.hablante, anterior)
+                    asistente.hablante = anterior
+                    return
+        if por_voz:
+            quien = asistente.hablante if asistente.hablante and asistente.hablante != ajustes.get("nombre_usuario") else "tú"
+            print(f"\r{quien} (voz) › {texto}", flush=True)
+        if por_voz and origen == "seguimiento" and fin_de_conversacion(texto):
+            asistente.decir("De nada." if "gracias" in texto.lower() else "Vale.")
+            return
         asistente.procesar(texto, origen)
-        if voz is not None and origen in {"voz", "atajo", "seguimiento"}:
+        if voz is not None and por_voz and not fin_de_conversacion(texto):
             voz.abrir_seguimiento()
 
     # Voz

@@ -167,6 +167,40 @@ archivo) y guarda el informe en Markdown en *Documentos/Informes de Jarvis*. Por
 encargo nunca envía, borra ni toca el teclado: lo que necesitaría tu confirmación lo deja
 propuesto en el informe. Necesita la IA configurada.
 
+### Conversación natural por voz
+
+Tras responder, Jarvis sigue escuchando unos segundos: puedes encadenar órdenes sin repetir
+"Jarvis", y "gracias" o "nada más" cierra la conversación. Si habla demasiado, di "Jarvis" (o
+"para") y se calla al momento. Con "aprende la voz de Ana" (y "aprende mi voz") distingue quién
+le habla: "¿quién soy?", "qué voces conoces", "olvida la voz de Ana"; en una conversación ignora
+a otra persona que se cuele y la IA sabe con quién está hablando. Necesita `resemblyzer`.
+
+### Navegador y vigilancia de precios
+
+"Avísame si esto baja de 80 euros" (con el enlace de la página copiado), "vigila el precio de
+<url>", "avísame cuando cambie <url>", "qué precios estás vigilando", "deja de vigilar…". Cada hora
+mira la página y saca el precio de los datos de la tienda (o con la IA). Para vuelos u hoteles,
+copia el enlace de una búsqueda concreta.
+
+Con Playwright instalado, la IA y los encargos manejan además un navegador propio (sin ventana):
+abrir webs, leerlas, pulsar, rellenar formularios y descargar facturas en Descargas. Pulsar algo
+como comprar, pagar, enviar o borrar siempre pide confirmación y nunca escribe contraseñas: para
+que entre en tus cuentas, inicia sesión tú una vez:
+
+```
+pip install playwright && python -m playwright install chromium
+python -m jarvis --navegador
+```
+
+### Copias y mantenimiento
+
+Pon en `copias.destino` tu disco externo, una carpeta de Google Drive/OneDrive o un remoto de
+rclone y Jarvis hará una copia incremental cada noche (o al pedir "haz una copia de seguridad").
+"¿Cuándo fue la última copia?", "limpia el PC" / "libera espacio" (dice cuánto y pide permiso),
+"¿hay actualizaciones?", "actualiza todo" (winget o Flatpak; apt necesita tu contraseña) y
+"revisa el PC". Avisa si un disco pasa del 90 % y los lunes te da un informe del equipo. Todo
+también en la pestaña Sistema del panel.
+
 ### Documentos
 
 Jarvis indexa en segundo plano el texto de tus documentos (PDF, Word, PowerPoint, OpenDocument,

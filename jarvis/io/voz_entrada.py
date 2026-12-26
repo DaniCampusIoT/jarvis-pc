@@ -10,6 +10,11 @@ Un único hilo es dueño del micrófono:
   3. Transcribe con faster-whisper (multilingüe, offline).
   4. Entrega el texto al asistente.
 
+Mientras Jarvis habla sigue atento a la palabra de activación: decir
+«Jarvis» (o pulsar el atajo) le corta y te escucha. Tras responder abre una
+ventana de conversación (``voz.seguimiento_segundos``) en la que puedes
+seguir hablando sin repetir la palabra de activación.
+
 Todas las dependencias pesadas son opcionales: si falta Vosk solo
 funciona el push-to-talk; si falta Whisper se desactiva la voz.
 """
@@ -19,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
 import threading
 import time
 import wave
@@ -48,6 +54,36 @@ def es_activacion(texto: str, palabras: list[str], parecido: float = 0.75) -> bo
     return False
 
 
+# Frases que Whisper «oye» en el ruido o el silencio (vienen de subtítulos de vídeos).
+_FANTASMAS = ("subtitulos realizados por", "subtitulado por", "amara.org", "gracias por ver", "suscribete",
+              "thanks for watching", "thank you for watching", "musica de fondo", "transcripcion")
+
+
+def es_alucinacion(texto: str, segmentos=()) -> bool:
+    import unicodedata
+
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    if not t.strip(" .,!?¡¿"):
+        return True
+    if any(f in t for f in _FANTASMAS):
+        return True
+    segmentos = list(segmentos)
+    return bool(segmentos) and all(getattr(s, "no_speech_prob", 0) > 0.6 and getattr(s, "avg_logprob", 0) < -0.8 for s in segmentos)
+
+
+_FIN = re.compile(r"^((vale |perfecto |genial )?(muchas |mil )?gracias( por todo)?|nada mas|eso es todo|ya esta|ya esta bien|"
+                  r"adios|hasta luego|nada|no|no gracias)( jarvis)?$")
+
+
+def fin_de_conversacion(texto: str) -> bool:
+    """«Gracias», «nada más», «eso es todo»... cierran la conversación continua."""
+    import unicodedata
+
+    t = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^\w\s]", "", t).strip()
+    return bool(_FIN.match(t)) and len(t.split()) <= 4
+
+
 class EntradaVoz:
     def __init__(self, ajustes, voz_salida, al_recibir: Callable[[str, str], None], al_activar: Callable[[], None]):
         self.aj = ajustes
@@ -57,7 +93,7 @@ class EntradaVoz:
         self.forzar = threading.Event()
         self.seguimiento_hasta = 0.0
         self._parar = threading.Event()
-        self._cola: queue.Queue[bytes] = queue.Queue()
+        self._cola: queue.Queue[tuple[bytes, bool]] = queue.Queue()  # (audio, Jarvis hablaba)
         self._vosk = None
         self._oww = None
         self._whisper = None
@@ -189,8 +225,13 @@ class EntradaVoz:
         self.forzar.set()
 
     def escuchar_ya(self) -> None:
-        """Push-to-talk: salta la palabra de activación."""
+        """Push-to-talk: salta la palabra de activación (y le corta si está hablando)."""
+        if self.tts.ocupada:
+            self.tts.interrumpir()
         self.forzar.set()
+
+    def cerrar_seguimiento(self) -> None:
+        self.seguimiento_hasta = 0.0
 
     def abrir_seguimiento(self) -> None:
         segundos = float(self.aj.get("voz.seguimiento_segundos", 0) or 0)
@@ -201,9 +242,9 @@ class EntradaVoz:
     def _callback(self, indata, frames, time_info, status):
         if status:
             logging.debug("Micrófono: %s", status)
-        if self.tts.hablando.is_set():
-            return  # ignora la propia voz de Jarvis
-        self._cola.put(bytes(indata))
+        # Se marca lo que se oye mientras Jarvis habla: solo sirve para detectar
+        # que le interrumpen, nunca como parte de una orden.
+        self._cola.put((bytes(indata), self.tts.hablando.is_set()))
 
     def _vaciar(self) -> None:
         while not self._cola.empty():
@@ -230,11 +271,14 @@ class EntradaVoz:
                         origen = self._esperar_activacion()
                         if origen is None:
                             continue
-                        self.al_activar()
+                        self.tts.reanudar()
+                        if origen != "seguimiento":
+                            self.al_activar()
                         self.tts.esperar(timeout=5)
                         self.escuchando.set()
+                        espera = float(self.aj.get("voz.seguimiento_segundos", 0) or 0) if origen == "seguimiento" else 5.0
                         try:
-                            texto = self._grabar_y_transcribir()
+                            texto = self._grabar_y_transcribir(espera)
                         finally:
                             self.escuchando.clear()
                         if texto:
@@ -251,6 +295,11 @@ class EntradaVoz:
         palabras = [p.lower() for p in self.aj.get("voz.palabras_activacion", ["jarvis"])]
         reconocedor = None
         umbral_oww = float(self.aj.get("voz.oww_umbral", 0.5))
+        interrumpir = bool(self.aj.get("voz.interrumpir", True))
+        # Con su propia voz de fondo se pide más seguridad para no cortarse solo.
+        umbral_oww_hablando = max(umbral_oww, float(self.aj.get("voz.oww_umbral_interrupcion", 0.6)))
+        seguir = bool(self.seguimiento_hasta)
+        limite_seguir = time.monotonic() + 120  # por si se queda hablando sin fin
         if self._oww is not None:
             self._oww.reset()
         if self._vosk is not None:
@@ -264,23 +313,28 @@ class EntradaVoz:
             if self.forzar.is_set():
                 self.forzar.clear()
                 return "atajo"
-            if self.seguimiento_hasta and time.monotonic() < self.seguimiento_hasta:
+            if seguir and self.seguimiento_hasta and (not self.tts.ocupada or time.monotonic() > limite_seguir):
+                # Ya terminó de responder: se abre la conversación sin palabra de activación.
                 self.seguimiento_hasta = 0.0
-                self.tts.esperar(timeout=10)
                 return "seguimiento"
+            if seguir and not self.seguimiento_hasta:
+                seguir = False  # alguien cerró la conversación (p. ej. «gracias»)
             try:
-                datos = self._cola.get(timeout=0.2)
+                datos, hablaba = self._cola.get(timeout=0.2)
             except queue.Empty:
                 continue
-            if self.pausada.is_set():
+            if self.pausada.is_set() or (hablaba and not interrumpir):
                 continue
             if self._oww is not None:
                 import numpy as np
 
                 puntuaciones = self._oww.predict(np.frombuffer(datos, dtype=np.int16))
                 mejor = max(puntuaciones.items(), key=lambda kv: kv[1], default=("", 0.0))
-                if mejor[1] >= umbral_oww:
-                    logging.info("Activación detectada: %s (%.2f)", mejor[0], mejor[1])
+                if mejor[1] >= (umbral_oww_hablando if hablaba else umbral_oww):
+                    logging.info("Activación detectada: %s (%.2f)%s", mejor[0], mejor[1], " — interrumpe" if hablaba else "")
+                    if hablaba or self.tts.ocupada:
+                        self.tts.interrumpir()
+                    self.seguimiento_hasta = 0.0
                     return "voz"
             if reconocedor is None:
                 continue
@@ -290,14 +344,18 @@ class EntradaVoz:
             else:
                 texto = json.loads(reconocedor.PartialResult()).get("partial", "")
                 final = False
-            if texto and es_activacion(texto, palabras):
-                logging.info("Activación detectada: %s", texto)
+            if texto and es_activacion(texto, palabras, 0.85 if hablaba else 0.75):
+                logging.info("Activación detectada: %s%s", texto, " — interrumpe" if hablaba else "")
+                if hablaba or self.tts.ocupada:
+                    self.tts.interrumpir()
+                self.seguimiento_hasta = 0.0
                 return "voz"
             if final and texto:
                 logging.debug("Vosk oyó: %s", texto)
         return None
 
-    def _grabar(self) -> list[bytes]:
+    def _grabar(self, espera_inicio: float = 5.0) -> list[bytes]:
+        """Graba hasta un silencio. Si nadie empieza a hablar en ``espera_inicio`` s, devuelve []."""
         import numpy as np
 
         umbral = float(self.aj.get("voz.umbral_silencio_rms", 300))
@@ -305,21 +363,27 @@ class EntradaVoz:
         maximo = float(self.aj.get("voz.max_segundos_orden", 10))
         bloques: list[bytes] = []
         voz = False
-        inicio = ultimo = time.monotonic()
+        inicio = ultimo = empezo = time.monotonic()
         self._vaciar()
-        while time.monotonic() - inicio < maximo and not self._parar.is_set():
+        while not self._parar.is_set() and not (voz and time.monotonic() - empezo > maximo):
             try:
-                datos = self._cola.get(timeout=0.15)
+                datos, hablaba = self._cola.get(timeout=0.15)
             except queue.Empty:
                 continue
+            if hablaba:
+                continue  # un aviso que dice Jarvis no es parte de tu orden
+            if not voz and len(bloques) > 6:
+                bloques = bloques[-6:]  # medio segundo antes de empezar a hablar, sin más silencio
             bloques.append(datos)
             muestras = np.frombuffer(datos, dtype=np.int16).astype(np.float32)
             rms = float(np.sqrt(np.mean(muestras**2))) if muestras.size else 0.0
             if rms >= umbral:
+                if not voz:
+                    empezo = time.monotonic()
                 voz, ultimo = True, time.monotonic()
             elif voz and time.monotonic() - ultimo >= silencio:
                 break
-            elif not voz and time.monotonic() - inicio > 5:
+            elif not voz and time.monotonic() - inicio > espera_inicio:
                 break  # nadie habló
         return bloques if voz else []
 
@@ -350,8 +414,8 @@ class EntradaVoz:
             audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
         return audio
 
-    def _grabar_y_transcribir(self) -> str:
-        bloques = self._grabar()
+    def _grabar_y_transcribir(self, espera: float = 5.0) -> str:
+        bloques = self._grabar(espera)
         if not bloques:
             return ""
         ruta = self._guardar_wav(bloques, self.aj.ruta("logs") / "ultima_orden.wav")
@@ -362,8 +426,12 @@ class EntradaVoz:
             segmentos, info = self._whisper.transcribe(
                 self._a_float32(bloques), beam_size=5, vad_filter=True, condition_on_previous_text=False
             )
+            segmentos = list(segmentos)
             texto = " ".join(s.text.strip() for s in segmentos).strip()
             logging.info("Whisper [%s %.2f]: %s", info.language, info.language_probability, texto)
+            if es_alucinacion(texto, segmentos):
+                logging.info("Descartado (ruido o frase fantasma de Whisper).")
+                return ""
             return texto
         except Exception as error:
             logging.exception("Error transcribiendo: %s", error)

@@ -142,6 +142,20 @@ def datos_panel(asistente, ruta: str, params: dict) -> dict:
 
     from ..skills import google
 
+    if ruta.startswith("/api/mantenimiento"):
+        from ..core.mantenimiento import candidatos_limpieza
+        from ..skills.mantenimiento import servicio
+
+        m = servicio(asistente)
+        if ruta == "/api/mantenimiento/limpieza":
+            c = candidatos_limpieza(int(asistente.aj.get("mantenimiento.dias_temporales", 7)))
+            return {"total": sum(x["bytes"] for x in c), "candidatos": [{"nombre": x["nombre"], "bytes": x["bytes"]} for x in c]}
+        if ruta != "/api/mantenimiento":
+            raise KeyError(ruta)
+        return {"destino": asistente.aj.get("copias.destino", ""), "carpetas": [n for n, _ in m.carpetas_copia()],
+                "copia_en_curso": m.copia_en_curso, "ultima_copia": m.estado.get("ultima_copia"),
+                "actualizaciones": m.estado.get("actualizaciones"),
+                "discos_llenos": [{"punto": p, "pct": pct, "libre": libre} for p, pct, libre in m.discos_llenos()]}
     if ruta == "/api/resumen":
         from ..skills.resumen import datos_resumen
 
@@ -208,6 +222,20 @@ def accion_panel(asistente, ruta: str, cuerpo: dict) -> dict:
             raise ValueError("texto vacío")
         _, enviar = google.preparar_respuesta(google.sesion(asistente), str(cuerpo["id"]), texto)
         return {"respuesta": enviar()}
+    if ruta.startswith("/api/mantenimiento"):
+        from ..core.mantenimiento import candidatos_limpieza, limpiar, tamano
+        from ..skills.mantenimiento import servicio
+
+        m = servicio(asistente)
+        if ruta == "/api/mantenimiento/copia":
+            error = m.comprobar_destino()
+            if error:
+                raise ValueError(error)
+            return {"respuesta": "Copia en marcha. Te aviso al terminar." if m.lanzar_copia() else "Ya hay una copia en marcha."}
+        if ruta == "/api/mantenimiento/actualizaciones":
+            return {"pendientes": m.comprobar_actualizaciones()}
+        liberado = limpiar(candidatos_limpieza(int(asistente.aj.get("mantenimiento.dias_temporales", 7))))
+        return {"respuesta": f"He liberado {tamano(liberado)}."}
     from ..skills.encargos import gestor
 
     if ruta == "/api/encargo":
@@ -270,7 +298,7 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
             if self.path == "/api/sistema":
                 return self._responder(200, estado_sistema())
             ruta_get, _, query = self.path.partition("?")
-            if ruta_get.startswith(("/api/correo", "/api/agenda", "/api/resumen", "/api/encargos")):
+            if ruta_get.startswith(("/api/correo", "/api/agenda", "/api/resumen", "/api/encargos", "/api/mantenimiento")):
                 from urllib.parse import parse_qs
 
                 params = {k: v[0] for k, v in parse_qs(query).items()}
@@ -327,7 +355,8 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
             if self.path == "/api/atajo/borrar":
                 n = asistente.memoria.borrar_atajo(str(cuerpo.get("frase", "")))
                 return self._responder(200, {"respuesta": "Atajo olvidado." if n else "No existía."})
-            if self.path in ("/api/correo/accion", "/api/correo/responder", "/api/encargo", "/api/encargo/cancelar", "/api/encargo/abrir"):
+            if self.path in ("/api/correo/accion", "/api/correo/responder", "/api/encargo", "/api/encargo/cancelar", "/api/encargo/abrir",
+                             "/api/mantenimiento/copia", "/api/mantenimiento/actualizaciones", "/api/mantenimiento/limpiar"):
                 try:
                     return self._responder(200, accion_panel(asistente, self.path, cuerpo))
                 except (KeyError, ValueError) as error:

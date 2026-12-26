@@ -419,6 +419,15 @@ details.pasos ol { margin: 6px 0 0; padding-left: 18px; font: 12px/1.6 var(--mon
             <div class="cifra"><span class="etiqueta">Encendido desde hace</span><span class="valor" id="s-uptime" style="font-size:22px">–</span></div>
             <div class="cifra"><span class="etiqueta">Sistema</span><span class="detalle" id="s-sistema" style="font-size:13px;color:var(--texto)">–</span></div>
           </div></div>
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Mantenimiento</h2><span class="extra" id="m-extra"></span></div>
+          <div class="cuerpo" style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px">
+            <div><div class="cifra"><span class="etiqueta">Copia de seguridad</span></div><p id="m-copia" style="margin:6px 0 10px;color:var(--texto-2)">–</p>
+              <button class="boton" id="b-copia">Hacer copia ahora</button></div>
+            <div><div class="cifra"><span class="etiqueta">Actualizaciones</span></div><p id="m-act" style="margin:6px 0 10px;color:var(--texto-2)">Sin comprobar</p>
+              <button class="boton" id="b-act">Comprobar</button></div>
+            <div><div class="cifra"><span class="etiqueta">Limpieza</span></div><p id="m-limpieza" style="margin:6px 0 10px;color:var(--texto-2)">Temporales, miniaturas, cachés y papelera</p>
+              <button class="boton" id="b-limpieza">Ver qué puedo limpiar</button></div>
+          </div></div>
         <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Procesos que más consumen</h2></div>
           <div class="cuerpo"><table class="tabla"><thead><tr><th>Proceso</th><th style="text-align:right">CPU</th><th style="text-align:right">Memoria</th><th></th></tr></thead><tbody id="procesos"></tbody></table></div></div>
       </div>
@@ -576,6 +585,7 @@ function mostrar(id) {
   if (id === "correo") cargarCorreo();
   if (id === "agenda") cargarAgenda();
   if (id === "encargos") cargarEncargos();
+  if (id === "sistema") cargarMantenimiento();
   pintarChispas();
 }
 document.addEventListener("keydown", e => {
@@ -1115,6 +1125,30 @@ $("form-encargo").addEventListener("submit", async ev => {
   try { await api("/api/encargo", "POST", { peticion: t }); $("texto-encargo").value = ""; aviso("Encargo en marcha. Te aviso al terminar."); cargarEncargos(); } catch (x) { aviso(x.message, true); }
 });
 setInterval(() => { if (activa === "encargos" && document.visibilityState === "visible") cargarEncargos(); }, 4000);
+
+/* ── Mantenimiento ────────────────────────────────────────────────────────── */
+const tam = b => fmtBytes(b);
+async function cargarMantenimiento() {
+  let d; try { d = await api("/api/mantenimiento"); } catch (e) { return; }
+  const c = d.ultima_copia;
+  $("m-copia").textContent = d.copia_en_curso ? "Copia en marcha…" : !d.destino ? "Sin destino: pon copias.destino en config.yaml (disco externo, Google Drive o rclone)." :
+    c ? (c.error ? `Última (${fechaCorta(c.fecha)}): ${c.error}` : `Última: ${fechaCorta(c.fecha)} · ${c.copiados} archivos (${tam(c.bytes || 0)})`) : `Aún ninguna. Destino: ${d.destino}`;
+  $("b-copia").disabled = !d.destino || d.copia_en_curso;
+  const a = d.actualizaciones;
+  if (a) { const n = Object.values(a.pendientes).reduce((x, v) => x + v.length, 0); $("m-act").textContent = n ? `${n} pendientes (` + Object.entries(a.pendientes).filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k}`).join(", ") + `) · ${hace(a.fecha)}` : `Todo al día · ${hace(a.fecha)}`; }
+  $("m-extra").textContent = d.discos_llenos.length ? "⚠ Disco casi lleno: " + d.discos_llenos.map(x => `${x.punto} al ${Math.round(x.pct)} %`).join(", ") : "";
+}
+$("b-copia").onclick = async () => { try { aviso((await api("/api/mantenimiento/copia", "POST", {})).respuesta); cargarMantenimiento(); } catch (e) { aviso(e.message, true); } };
+$("b-act").onclick = async () => { $("m-act").textContent = "Comprobando…"; try { await api("/api/mantenimiento/actualizaciones", "POST", {}); } catch (e) { aviso(e.message, true); } cargarMantenimiento(); };
+$("b-limpieza").onclick = async () => {
+  let d; try { d = await api("/api/mantenimiento/limpieza"); } catch (e) { aviso(e.message, true); return; }
+  if (!d.total) { aviso("No hay nada que merezca la pena limpiar."); return; }
+  const detalle = d.candidatos.map(c => `• ${c.nombre}: ${tam(c.bytes)}`).join("\n");
+  $("m-limpieza").textContent = `Se pueden liberar ${tam(d.total)}`;
+  if (!confirm(`Puedo liberar ${tam(d.total)}:\n\n${detalle}\n\nLo de la papelera no se podrá recuperar. ¿Limpio?`)) return;
+  try { const r = await api("/api/mantenimiento/limpiar", "POST", {}); aviso(r.respuesta); $("m-limpieza").textContent = r.respuesta; } catch (e) { aviso(e.message, true); }
+};
+setInterval(() => { if (activa === "sistema" && document.visibilityState === "visible") cargarMantenimiento(); }, 15000);
 
 /* ── Arranque ─────────────────────────────────────────────────────────────── */
 mostrar(PESTANAS.some(p => p[0] === activa) ? activa : "inicio");
