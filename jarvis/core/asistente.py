@@ -244,7 +244,8 @@ class Asistente:
             logging.exception("Error ejecutando %s", cmd.nombre)
             res = Resultado(f"No he podido completar {cmd.nombre.replace('_', ' ')}: {error}", ok=False)
         if res.confirmar is not None:
-            mensaje = self.pedir_confirmacion(res.texto, res.confirmar, cmd.nombre, args)
+            mensaje = self.pedir_confirmacion(res.texto, res.confirmar, cmd.nombre, args,
+                                              sensible=bool(res.datos.get("sensible")))
             if desde_ia:
                 mensaje = "Pendiente de confirmación del usuario: " + mensaje
             res = Resultado(mensaje, datos={"pendiente": True})

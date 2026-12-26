@@ -19,6 +19,7 @@ Si Google no está conectado, «agenda» y «correos» siguen usando iCal/IMAP.
 from __future__ import annotations
 
 import base64
+import html as _html
 import logging
 import os
 import re
@@ -33,7 +34,11 @@ PERMISOS = [
     "https://www.googleapis.com/auth/gmail.modify",     # leer y marcar como leído (no borra definitivamente)
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/contacts.readonly",          # «escribe a Ana» sin decir su dirección
+    "https://www.googleapis.com/auth/contacts.other.readonly",    # personas con las que te has escrito
 ]
+CONTACTOS = "https://www.googleapis.com/auth/contacts.readonly"
+PERSONAS = "https://people.googleapis.com/v1"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 CALENDARIO = "https://www.googleapis.com/calendar/v3/calendars/primary"
 
@@ -74,11 +79,15 @@ def sesion(ctx):
     except ImportError:
         logging.warning("Google conectado pero faltan google-auth / requests.")
         return None
-    creds = Credentials.from_authorized_user_file(str(token), PERMISOS)
+    # Con los permisos que se concedieron (si se añaden permisos nuevos, una conexión
+    # antigua sigue funcionando con los suyos hasta que vuelvas a conectar).
+    creds = Credentials.from_authorized_user_file(str(token))
     if not creds.valid and creds.refresh_token:
         creds.refresh(Request())
         token.write_text(creds.to_json(), encoding="utf-8")
-    return AuthorizedSession(creds)
+    sesion_ = AuthorizedSession(creds)
+    sesion_.permisos = set(creds.scopes or [])
+    return sesion_
 
 
 def conectado(ctx) -> bool:
@@ -254,7 +263,13 @@ def crear_evento(ctx, titulo: str, cuando: str, duracion_minutos: int = 60, invi
         return Resultado(f"No entiendo cuándo es «{cuando}».", ok=False)
     fin = inicio + timedelta(minutes=duracion_minutos or 60)
     cuerpo = {"summary": titulo[:1].upper() + titulo[1:], "start": {"dateTime": _rfc3339(inicio)}, "end": {"dateTime": _rfc3339(fin)}}
-    invitados = [i for i in (invitados or []) if re.fullmatch(r"[^@\s]+@[^@\s]+\.\w+", str(i))]
+    resueltos = []
+    for invitado in invitados or []:
+        direccion, problema = resolver_destinatario(ctx, str(invitado))
+        if direccion is None:
+            return Resultado(problema, ok=False)
+        resueltos.append(direccion)
+    invitados = resueltos
     if invitados:
         cuerpo["attendees"] = [{"email": i} for i in invitados]
 
@@ -355,7 +370,13 @@ def responder_correo(ctx, texto: str, busqueda: str = ""):
     lista = _pedir(s, "GET", f"{GMAIL}/messages", params={"q": q, "maxResults": 1})
     if not lista.get("messages"):
         return Resultado("No encuentro el correo al que responder.", ok=False)
-    m = _pedir(s, "GET", f"{GMAIL}/messages/{lista['messages'][0]['id']}", params={
+    descripcion, hacer = preparar_respuesta(s, lista["messages"][0]["id"], texto)
+    return Resultado(descripcion, confirmar=hacer)
+
+
+def preparar_respuesta(s, mensaje_id: str, texto: str):
+    """(descripción, función que la envía) para responder en el hilo de ``mensaje_id``."""
+    m = _pedir(s, "GET", f"{GMAIL}/messages/{mensaje_id}", params={
         "format": "metadata", "metadataHeaders": ["From", "Reply-To", "Subject", "Message-ID", "References"]})
     c = _cabeceras(m)
     para = c.get("reply-to") or c.get("from", "")
@@ -375,7 +396,7 @@ def responder_correo(ctx, texto: str, busqueda: str = ""):
         _pedir(s, "POST", f"{GMAIL}/messages/send", json={"raw": raw, "threadId": m.get("threadId")})
         return f"Respuesta enviada a {_remitente(para)}."
 
-    return Resultado(f"Voy a responder a {_remitente(para)} («{asunto}») con: «{texto}».", confirmar=hacer)
+    return f"Voy a responder a {_remitente(para)} («{asunto}») con: «{texto}».", hacer
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -540,3 +561,179 @@ def avisar_correos(ctx, accion: str, valor: str = "", tipo: str = ""):
         quitado |= len(avisos[k]) != antes
     _guardar_avisos(ctx, avisos)
     return f"Ya no te aviso de {valor}." if quitado else f"No te estaba avisando de {valor}."
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Contactos: nombre → dirección de correo
+# ─────────────────────────────────────────────────────────────────
+
+_EMAIL = re.compile(r"[^@\s<>\"]+@[^@\s<>\"]+\.\w+")
+_calentado: set[int] = set()
+
+
+def es_email(texto: str) -> bool:
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.\w+", texto.strip()))
+
+
+def _contactos_people(s, nombre: str) -> list[tuple[str, str]]:
+    salida = []
+    for ruta, campo in (("people:searchContacts", "results"), ("otherContacts:search", "results")):
+        params = {"readMask": "names,emailAddresses"}
+        if id(s) not in _calentado:  # la API pide una búsqueda vacía antes para preparar su caché
+            try:
+                _pedir(s, "GET", f"{PERSONAS}/{ruta}", params={**params, "query": ""})
+            except RuntimeError:
+                pass
+        datos = _pedir(s, "GET", f"{PERSONAS}/{ruta}", params={**params, "query": nombre, "pageSize": 10})
+        for r in datos.get(campo, []):
+            p = r.get("person", {})
+            visible = (p.get("names") or [{}])[0].get("displayName", "")
+            for e in p.get("emailAddresses", []):
+                salida.append((visible or e.get("value", ""), e.get("value", "")))
+    _calentado.add(id(s))
+    return salida
+
+
+def _contactos_gmail(s, nombre: str) -> list[tuple[str, str]]:
+    """Sin permiso de contactos: direcciones de los correos que te has cruzado con esa persona."""
+    from email.utils import getaddresses
+
+    lista = _pedir(s, "GET", f"{GMAIL}/messages", params={"q": f"from:{nombre} OR to:{nombre}", "maxResults": 15})
+    salida = []
+    objetivo = normalizar(nombre)
+    for m in lista.get("messages", []):
+        c = _cabeceras(_pedir(s, "GET", f"{GMAIL}/messages/{m['id']}",
+                              params={"format": "metadata", "metadataHeaders": ["From", "To", "Cc"]}))
+        # (sin cadenas vacías: el getaddresses estricto de Python 3.12+ las rechaza todas juntas)
+        for visible, direccion in getaddresses([v for v in (c.get("from"), c.get("to"), c.get("cc")) if v]):
+            if direccion and (objetivo in normalizar(visible) or objetivo in normalizar(direccion.split("@")[0])):
+                salida.append((visible or direccion, direccion))
+    return salida
+
+
+def buscar_contactos(ctx, nombre: str) -> list[tuple[str, str]]:
+    """[(nombre visible, correo)] sin repetir correos, los que mejor coinciden primero."""
+    s = sesion(ctx)
+    if s is None:
+        return []
+    candidatos: list[tuple[str, str]] = []
+    if CONTACTOS in getattr(s, "permisos", set()):
+        try:
+            candidatos += _contactos_people(s, nombre)
+        except RuntimeError as error:  # p. ej. People API sin habilitar en el proyecto
+            logging.info("Contactos de Google: %s", error)
+    if not candidatos:
+        candidatos += _contactos_gmail(s, nombre)
+    vistos, unicos = set(), []
+    for visible, correo in candidatos:
+        if correo.lower() not in vistos:
+            vistos.add(correo.lower())
+            unicos.append((visible, correo))
+    objetivo = normalizar(nombre)
+    unicos.sort(key=lambda c: (normalizar(c[0]) != objetivo, not normalizar(c[0]).startswith(objetivo)))
+    return unicos
+
+
+def resolver_destinatario(ctx, para: str) -> tuple[str | None, str]:
+    """(correo, '') si está claro; (None, mensaje) si no se encuentra o hay varios."""
+    para = para.strip()
+    if es_email(para):
+        return para, ""
+    m = _EMAIL.search(para)
+    if m:
+        return m.group(0), ""
+    if not conectado(ctx):
+        return None, f"No sé la dirección de {para}. Dímela completa o conecta Google para buscar en tus contactos."
+    candidatos = buscar_contactos(ctx, para)
+    if not candidatos:
+        return None, f"No encuentro a {para} en tus contactos ni en tus correos. Dime su dirección."
+    exactos = [c for c in candidatos if normalizar(c[0]) == normalizar(para)]
+    if len(exactos) == 1 or len(candidatos) == 1:
+        return (exactos or candidatos)[0][1], ""
+    opciones = "; ".join(f"{v} ({c})" for v, c in candidatos[:4])
+    return None, f"Tengo varias personas que encajan con {para}: {opciones}. ¿A cuál?"
+
+
+@comando(
+    "buscar_contacto", "Busca la dirección de correo de un contacto por su nombre (contactos de Google y correos).",
+    parametros={"nombre": "Nombre de la persona"},
+    patrones=[r"(cual es |dime |busca )?(el )?(correo|email|mail|direccion de correo) de (?P<nombre>.+)",
+              r"busca (el |al )?contacto (de )?(?P<nombre>.+)"],
+    categoria="integraciones", ejemplos=["¿cuál es el correo de Ana?"], prioridad=76,
+)
+def buscar_contacto(ctx, nombre: str):
+    if not conectado(ctx):
+        return _SIN_GOOGLE
+    candidatos = buscar_contactos(ctx, nombre)
+    if not candidatos:
+        return f"No encuentro a {nombre}."
+    return "; ".join(f"{v}: {c}" for v, c in candidatos[:4]) + "."
+
+
+# ─────────────────────────────────────────────────────────────────
+#  Datos para el panel (pestañas Correo y Agenda)
+# ─────────────────────────────────────────────────────────────────
+
+def bandeja(ctx, consulta: str = "in:inbox", cuantos: int = 25) -> dict:
+    from email.utils import parseaddr, parsedate_to_datetime
+
+    s = sesion(ctx)
+    lista = _pedir(s, "GET", f"{GMAIL}/messages", params={"q": consulta or "in:inbox", "maxResults": min(int(cuantos), 50)})
+    correos = []
+    for m in lista.get("messages", []):
+        d = _pedir(s, "GET", f"{GMAIL}/messages/{m['id']}",
+                   params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+        c = _cabeceras(d)
+        nombre, direccion = parseaddr(c.get("from", ""))
+        try:
+            fecha = parsedate_to_datetime(c.get("date", "")).astimezone().replace(tzinfo=None).isoformat(timespec="minutes")
+        except (TypeError, ValueError):
+            fecha = ""
+        etiquetas = d.get("labelIds", [])
+        correos.append({"id": d["id"], "hilo": d.get("threadId"), "de": nombre or direccion, "correo": direccion,
+                        "asunto": c.get("subject", "") or "(sin asunto)", "fecha": fecha,
+                        "extracto": limpiar(_html.unescape(d.get("snippet", ""))),
+                        "sin_leer": "UNREAD" in etiquetas, "destacado": "STARRED" in etiquetas,
+                        "importante": "IMPORTANT" in etiquetas})
+    sin_leer = _pedir(s, "GET", f"{GMAIL}/labels/INBOX").get("messagesUnread", 0)
+    return {"conectado": True, "sin_leer": sin_leer, "total": lista.get("resultSizeEstimate", len(correos)), "correos": correos}
+
+
+def mensaje(ctx, mensaje_id: str) -> dict:
+    s = sesion(ctx)
+    d = _pedir(s, "GET", f"{GMAIL}/messages/{mensaje_id}", params={"format": "full"})
+    c = _cabeceras(d)
+    return {"id": d["id"], "de": c.get("from", ""), "para": c.get("to", ""), "asunto": c.get("subject", ""),
+            "fecha": c.get("date", ""), "texto": texto_de_mensaje(d.get("payload", {}))[:60_000],
+            "sin_leer": "UNREAD" in d.get("labelIds", [])}
+
+
+def modificar(ctx, mensaje_id: str, accion: str) -> None:
+    cambio = {"archivar": {"removeLabelIds": ["INBOX"]}, "leido": {"removeLabelIds": ["UNREAD"]},
+              "no_leido": {"addLabelIds": ["UNREAD"]}, "destacar": {"addLabelIds": ["STARRED"]},
+              "quitar_destacado": {"removeLabelIds": ["STARRED"]}}[accion]
+    _pedir(sesion(ctx), "POST", f"{GMAIL}/messages/{mensaje_id}/modify", json=cambio)
+
+
+def eventos_rango(ctx, desde: datetime, hasta: datetime) -> list[dict]:
+    """Todos los eventos (también los de todo el día) para la vista de calendario."""
+    datos = _pedir(sesion(ctx), "GET", f"{CALENDARIO}/events", params={
+        "timeMin": _rfc3339(desde), "timeMax": _rfc3339(hasta), "singleEvents": "true", "orderBy": "startTime",
+        "maxResults": 250})
+    salida = []
+    for ev in datos.get("items", []):
+        if ev.get("status") == "cancelled":
+            continue
+        inicio, todo_el_dia = _inicio(ev)
+        fin_raw = ev.get("end", {})
+        if "dateTime" in fin_raw:
+            fin = datetime.fromisoformat(fin_raw["dateTime"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+        elif "date" in fin_raw:
+            fin = datetime.combine(date.fromisoformat(fin_raw["date"]), datetime.min.time())
+        else:
+            fin = inicio + timedelta(hours=1)
+        salida.append({"id": ev.get("id", ""), "titulo": ev.get("summary", "(sin título)"),
+                       "inicio": inicio.isoformat(timespec="minutes"), "fin": fin.isoformat(timespec="minutes"),
+                       "todo_el_dia": todo_el_dia, "lugar": ev.get("location", ""), "enlace": enlace_reunion(ev),
+                       "url": ev.get("htmlLink", "")})
+    return salida

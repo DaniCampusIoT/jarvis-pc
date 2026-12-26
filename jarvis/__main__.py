@@ -224,6 +224,12 @@ def main(argv: list[str] | None = None) -> int:
     if ajustes.get("eventos.activados", True):
         monitor.iniciar()
     vigilante.iniciar()  # no hace nada hasta que conectes Google
+    from .skills.resumen import al_arrancar
+
+    al_arrancar(asistente)
+    from .skills.documentos import indexar_en_segundo_plano
+
+    indexar_en_segundo_plano(asistente)
 
     def recibir(texto: str, origen: str) -> None:
         if origen in {"voz", "atajo", "seguimiento"}:
@@ -271,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     bot = BotTelegram(ajustes, lambda t, o: asistente.procesar(t, o, hablar=False))
     if bot.iniciar():
         asistente.al_notificar.append(bot.avisar)
+        asistente.servicios["telegram"] = bot
 
     # Bandeja
     bandeja = None

@@ -47,7 +47,13 @@ con IA opcional, memoria persistente y aprendizaje de tus costumbres.
 | Calendar y reuniones | "qué tengo mañana", "crea un evento dentista mañana a las 10", "cuál es mi próxima reunión", "únete a la reunión" (abre el enlace de Meet/Teams/Zoom); aviso automático 10 minutos antes |
 | GitHub | "notificaciones de GitHub", "mis pull requests", "mis issues", "crea una issue en usuario/repo …", "abre usuario/repo" |
 | Manejar apps | "cambia a Teams", "silencia el micro en Teams", "quita la cámara", "cuelga", "levanta la mano", "me gusta en Spotify", "pantalla completa en YouTube", "pulsa control shift m", "¿qué suena?" |
-| Integraciones | "agenda de la semana", "enciende la luz del salón", "cómo está el sensor de temperatura" |
+| Resumen del día | "resumen del día", "ponme al día": tiempo, agenda, correos importantes, recordatorios, tareas y GitHub. Se dice solo la primera vez que arrancas Jarvis cada mañana |
+| Contactos | "escribe a Ana que llego tarde", "invita a Luis a la reunión", "¿cuál es el correo de Ana?" (sin decir la dirección) |
+| Documentos | "resume el PDF que me he descargado", "qué dice el contrato del piso sobre la fianza", "busca en mis documentos la fianza" (dentro del texto), "convierte la última imagen a PDF" |
+| Encargos (modo agente) | "prepárame un informe con las ofertas de ingeniero óptico de esta semana a partir de mis correos", "encárgate de comparar tarifas de luz", "cómo va el encargo", "abre el informe" |
+| Domótica | "enciende la luz del salón", "pon la luz al 40 %", "baja la persiana", "pon la calefacción a 21 grados", "activa la escena cine", "¿me he dejado algo encendido?" |
+| Al móvil | "mándame esto al móvil" (portapapeles), "envíame al móvil el pdf factura" (por Telegram) |
+| Integraciones | "agenda de la semana", "cómo está el sensor de temperatura" |
 | Contexto y perfiles | "modo no molestar", "modo reunión", "modo normal", "cambia al perfil trabajo", "en qué perfil estoy" |
 | Memoria semántica | "¿qué te dije sobre el viaje?", "busca en mis notas el wifi" |
 | Voz y panel | "aprende mi voz", "olvida mi voz", "abre el panel" |
@@ -146,9 +152,27 @@ python -m jarvis --instalar-autoarranque       # arrancar al iniciar sesión (--
 
 ### Panel web
 
-Di "abre el panel" o usa el menú del icono de la bandeja. Muestra temporizadores,
-recordatorios, tareas, costumbres detectadas (con botón **Automatizar**), atajos
-aprendidos, historial y un editor de `rutinas.yaml`.
+Di "abre el panel" o usa el menú del icono de la bandeja. Muestra el resumen del día,
+temporizadores, recordatorios, tareas, costumbres detectadas (con botón **Automatizar**), atajos
+aprendidos, historial y un editor de `rutinas.yaml`. Con Google conectado tiene pestaña
+**Correo** (bandeja, lector, archivar, destacar y responder) y **Agenda** (vista semanal con las
+videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus informes.
+
+### Encargos (modo agente)
+
+"Encárgate de…", "prepárame un informe…" o "investiga…" lanzan un agente aparte que trabaja en
+segundo plano con las mismas herramientas que usas por voz (correo, web, documentos, GitHub…),
+hasta 40 pasos (`encargos:` en config.yaml). Al terminar te avisa (y por Telegram, con el
+archivo) y guarda el informe en Markdown en *Documentos/Informes de Jarvis*. Por seguridad un
+encargo nunca envía, borra ni toca el teclado: lo que necesitaría tu confirmación lo deja
+propuesto en el informe. Necesita la IA configurada.
+
+### Documentos
+
+Jarvis indexa en segundo plano el texto de tus documentos (PDF, Word, PowerPoint, OpenDocument,
+texto) de las carpetas de `documentos.carpetas` en `data/documentos.db`, así que puedes buscar
+por lo que *dicen*, no solo por el nombre. Para leer PDF instala `pypdf` (ya está en
+requirements.txt).
 
 ### Eventos
 
@@ -188,6 +212,15 @@ invitar a otras personas siempre pide confirmación, igual que responder un corr
 Cada 2 minutos Jarvis mira si ha llegado un correo de tu lista de avisos y si alguna reunión empieza
 pronto (ajustes en `google:` de config.yaml).
 
+Para escribir a tus contactos por su nombre, habilita también la *People API* en el mismo proyecto
+y vuelve a ejecutar `python -m jarvis --conectar google` (pide permiso de solo lectura a tus
+contactos). Sin ese paso, Jarvis busca la dirección en los correos que has enviado y recibido.
+Si hay varias personas con ese nombre, te pregunta a cuál.
+
+**Home Assistant**: además de encender y apagar, regula brillo, persianas (`cover`), termostatos
+(`climate`) y activa escenas o scripts. Los nombres se buscan por el *friendly name*; puedes fijar
+alias en `home_assistant.entidades`.
+
 **Manejar otras apps**: Jarvis trae la ventana al frente y pulsa el atajo de cada acción
 (`apps_acciones` en config.yaml). En Linux con Wayland las apps nativas solo aceptan teclas
 simuladas con [ydotool](https://github.com/ReimuNotMoe/ydotool) (`sudo apt install ydotool`
@@ -195,7 +228,8 @@ y el servicio `ydotoold` en marcha); Teams, Chrome y Spotify suelen ir por XWayl
 con `wmctrl`/`xdotool`.
 
 Con Telegram, escribe a tu bot: si tu chat no está autorizado te responde con su
-`chat_id` para que lo añadas. Los avisos (temporizadores, recordatorios) también llegan al móvil.
+`chat_id` para que lo añadas. Los avisos (temporizadores, recordatorios, encargos terminados)
+también llegan al móvil, y "mándame esto al móvil" te envía el portapapeles o un archivo.
 
 ### Perfiles
 

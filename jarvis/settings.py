@@ -146,6 +146,12 @@ DEFAULTS: dict[str, Any] = {
     "permisos": {"categorias_bloqueadas": []},
     "api": {"activada": True, "puerto": 8765},
     "spotify": {"mercado": "ES"},
+    # Modo agente: encargos largos en segundo plano.
+    "encargos": {"max_pasos": 40, "max_busquedas_web": 10, "simultaneos": 2, "carpeta": "", "enviar_por_telegram": True},
+    # Búsqueda dentro de tus documentos (índice local en data/documentos.db).
+    "documentos": {"indexar": True, "carpetas": ["documentos", "escritorio", "descargas"]},
+    # Resumen del día al arrancar Jarvis por primera vez cada mañana.
+    "resumen_manana": {"al_iniciar": True, "desde_hora": 5, "hasta_hora": 13, "retraso_segundos": 8},
     "google": {
         "intervalo_minutos": 2,          # cada cuánto mira correo y calendario
         "avisos_correo": True,           # avisar de correos de la lista («avísame cuando me escriba Ana»)
