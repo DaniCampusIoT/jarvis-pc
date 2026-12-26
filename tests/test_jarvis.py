@@ -509,3 +509,56 @@ Source Output #57
 \t\tapplication.process.binary = "teams-for-linux"
 """
     assert apps_de_source_outputs(salida, 1234) == ["teams-for-linux"]
+
+
+# ── Capturas en Wayland y estado del sistema ────────────────────────────────
+
+def test_imagen_negra(tmp_path):
+    from PIL import Image
+
+    from jarvis.plataforma.linux import imagen_negra
+    negra, color = tmp_path / "n.png", tmp_path / "c.png"
+    Image.new("RGB", (300, 200), (0, 0, 0)).save(negra)
+    Image.new("RGB", (300, 200), (40, 90, 160)).save(color)
+    assert imagen_negra(negra) and not imagen_negra(color)
+
+
+def test_captura_wayland_descarta_negra_y_usa_portal(tmp_path, monkeypatch):
+    from PIL import Image
+
+    import jarvis.plataforma.linux as lx
+    from jarvis.plataforma.base import Plataforma
+
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    llamadas = []
+
+    def mss_negra(self, destino):
+        llamadas.append("mss")
+        ruta = destino / "x11.png"
+        Image.new("RGB", (50, 50)).save(ruta)
+        return ruta
+
+    def portal(archivo, espera=60):
+        llamadas.append("portal")
+        if len(llamadas) == 1:
+            raise RuntimeError("sin portal")
+        Image.new("RGB", (50, 50), (200, 30, 30)).save(archivo)
+        return archivo
+
+    monkeypatch.setattr(Plataforma, "captura", mss_negra)
+    monkeypatch.setattr(lx, "captura_portal", portal)
+    monkeypatch.setattr(lx, "existe", lambda _: False)
+    # 1ª vez: el portal falla y mss da negro → error claro, sin imagen negra guardada
+    with pytest.raises(Exception, match="negro"):
+        lx.PlataformaLinux().captura(tmp_path)
+    assert llamadas == ["portal", "mss"] and not (tmp_path / "x11.png").exists()
+    # 2ª vez: el portal funciona y es lo primero que se prueba en Wayland
+    ruta = lx.PlataformaLinux().captura(tmp_path)
+    assert llamadas[-1] == "portal" and ruta.exists()
+
+
+def test_estado_sistema():
+    from jarvis.io.api_local import estado_sistema
+    d = estado_sistema()
+    assert 0 <= d["ram"]["pct"] <= 100 and d["nucleos"] >= 1
+    assert isinstance(d["procesos"], list) and "discos" in d

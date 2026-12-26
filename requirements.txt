@@ -7,6 +7,7 @@ pyperclip         # portapapeles
 plyer             # notificaciones de escritorio
 mss               # capturas de pantalla
 pystray           # icono en la bandeja del sistema
+jeepney; sys_platform == "linux"   # capturas de pantalla en Wayland (portal de escritorio)
 Pillow            # iconos de la bandeja
 
 # ── Voz (opcional: sin esto, Jarvis funciona por teclado) ─
