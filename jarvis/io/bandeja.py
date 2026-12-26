@@ -101,8 +101,12 @@ class Bandeja:
     def detener(self) -> None:
         self._parar.set()
         if self._icono is not None:
-            try:
-                self._icono.stop()
-            except Exception:
-                pass
+            # stop() puede tardar segundos en algunos escritorios: no bloquea la salida.
+            threading.Thread(target=self._parar_icono, daemon=True).start()
             time.sleep(0.1)
+
+    def _parar_icono(self) -> None:
+        try:
+            self._icono.stop()
+        except Exception:
+            pass
