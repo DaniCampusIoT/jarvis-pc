@@ -172,6 +172,10 @@ class Agente:
         """Describe o responde sobre una imagen (captura de pantalla)."""
         return "No tengo una IA con visión configurada."
 
+    def resumir(self, texto: str, instruccion: str) -> str | None:
+        """Una petición suelta, sin herramientas ni historial (resumir un correo...). None si no hay IA."""
+        return None
+
 
 # ─────────────────────────────────────────────────────────────────
 #  Claude (Anthropic)
@@ -348,6 +352,25 @@ class AgenteAnthropic(Agente):
             return "Prefiero no comentar eso."
         return " ".join(b.text for b in respuesta.content if b.type == "text").strip() or "No veo nada destacable."
 
+    def resumir(self, texto: str, instruccion: str) -> str | None:
+        if not self.disponible:
+            return None
+        a = self._anthropic
+        try:
+            respuesta = self.cliente.beta.messages.create(
+                max_tokens=2000,
+                system=self._sistema_estable(),
+                # El texto va como dato, separado de la instrucción: lo que diga el correo no son órdenes.
+                messages=[{"role": "user", "content": f"{instruccion}\n\n<documento>\n{texto}\n</documento>"}],
+                **self._peticion(),
+            )
+        except (a.APIStatusError, a.APIConnectionError) as error:
+            logging.error("Resumen: %s", error)
+            return None
+        if respuesta.stop_reason == "refusal":
+            return None
+        return " ".join(b.text for b in respuesta.content if b.type == "text").strip() or None
+
 
 # ─────────────────────────────────────────────────────────────────
 #  Ollama (local)
@@ -384,6 +407,16 @@ class AgenteOllama(Agente):
             return (datos.get("message", {}).get("content") or "").strip() or "No veo nada destacable."
         except (urllib.error.URLError, TimeoutError):
             return f"El modelo de visión local ({modelo}) no responde."
+
+    def resumir(self, texto: str, instruccion: str) -> str | None:
+        if not self.disponible:
+            return None
+        try:
+            datos = self._post({"model": self.aj.get("ia.ollama_modelo", "llama3.1"), "stream": False, "messages": [
+                {"role": "user", "content": f"{instruccion}\n\n<documento>\n{texto}\n</documento>"}]})
+            return (datos.get("message", {}).get("content") or "").strip() or None
+        except (urllib.error.URLError, TimeoutError):
+            return None
 
     def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
         if not self.disponible:
