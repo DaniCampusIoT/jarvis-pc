@@ -6,11 +6,11 @@ cd "$(dirname "$0")/.."
 
 echo "==> Paquetes del sistema"
 if command -v apt-get >/dev/null; then
-  sudo apt-get install -y python3-venv python3-tk espeak-ng libportaudio2 libnotify-bin playerctl pulseaudio-utils unzip curl
+  sudo apt-get install -y python3-venv python3-tk espeak-ng libportaudio2 libnotify-bin playerctl pulseaudio-utils wmctrl xdotool unzip curl
 elif command -v dnf >/dev/null; then
-  sudo dnf install -y python3-tkinter espeak-ng portaudio libnotify playerctl pulseaudio-utils unzip curl
+  sudo dnf install -y python3-tkinter espeak-ng portaudio libnotify playerctl pulseaudio-utils wmctrl xdotool unzip curl
 elif command -v pacman >/dev/null; then
-  sudo pacman -S --needed --noconfirm python tk espeak-ng portaudio libnotify playerctl libpulse unzip curl
+  sudo pacman -S --needed --noconfirm python tk espeak-ng portaudio libnotify playerctl libpulse wmctrl xdotool unzip curl
 fi
 
 echo "==> Entorno virtual"

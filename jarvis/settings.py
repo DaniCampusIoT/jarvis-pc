@@ -146,6 +146,20 @@ DEFAULTS: dict[str, Any] = {
     "permisos": {"categorias_bloqueadas": []},
     "api": {"activada": True, "puerto": 8765},
     "spotify": {"mercado": "ES"},
+    # Atajos de teclado de cada app para «silencia el micro en Teams», etc.
+    # Jarvis trae la app al frente y pulsa la combinación. Puedes añadir apps
+    # y acciones en config.yaml (se fusionan con estas).
+    "apps_acciones": {
+        "teams": {"micro": "ctrl+shift+m", "camara": "ctrl+shift+o", "colgar": "ctrl+shift+h", "mano": "ctrl+shift+k",
+                  "aceptar": "ctrl+shift+s", "rechazar": "ctrl+shift+d", "compartir": "ctrl+shift+e", "chat": "ctrl+2",
+                  "calendario": "ctrl+4", "buscar": "ctrl+e"},
+        "zoom": {"micro": "alt+a", "camara": "alt+v", "colgar": "alt+q", "mano": "alt+y", "compartir": "alt+s", "chat": "alt+h"},
+        "meet": {"micro": "ctrl+d", "camara": "ctrl+e"},
+        "discord": {"micro": "ctrl+shift+m", "ensordecer": "ctrl+shift+d", "colgar": "ctrl+shift+h"},
+        "spotify": {"me gusta": "alt+shift+b", "aleatorio": "ctrl+s", "repetir": "ctrl+r", "buscar": "ctrl+l"},
+        "youtube": {"pausa": "k", "pantalla completa": "f", "subtitulos": "c", "silenciar": "m", "adelantar": "l",
+                    "retroceder": "j", "siguiente": "shift+n"},
+    },
     "clima": {"ciudad": ""},
 }
 

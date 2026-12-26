@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--probar-voz", action="store_true", help="dice una frase de prueba por los altavoces")
     parser.add_argument("--instalar-autoarranque", action="store_true", help="arrancar Jarvis al iniciar sesión")
     parser.add_argument("--quitar-autoarranque", action="store_true")
+    parser.add_argument("--conectar", choices=["google", "github"], help="conecta una cuenta (abre el navegador)")
     parser.add_argument("--config", type=Path, help="ruta a config.yaml")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
@@ -126,6 +127,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.probar_voz:
         return probar_voz(ajustes)
+    if args.conectar == "google":
+        from .skills.google import conectar
+
+        print(conectar(ajustes.ruta("datos")))
+        return 0
+    if args.conectar == "github":
+        import shutil
+        import subprocess
+
+        if shutil.which("gh"):
+            return subprocess.call(["gh", "auth", "login", "--web"])
+        print("Instala GitHub CLI (https://cli.github.com) y repite, o pon GITHUB_TOKEN=... en .env.")
+        return 1
     if args.instalar_autoarranque or args.quitar_autoarranque:
         from . import instalar
 

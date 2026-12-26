@@ -24,6 +24,9 @@ anthropic         # Claude. Para IA 100% local usa Ollama (sin paquete extra)
 
 # ── Integraciones ─────────────────────────────────────────
 spotipy
+google-auth           # Gmail y Google Calendar (python -m jarvis --conectar google)
+google-auth-oauthlib
+requests
 
 # ── Solo Windows ──────────────────────────────────────────
 pycaw; sys_platform == "win32"

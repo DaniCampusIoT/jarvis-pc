@@ -63,6 +63,13 @@ def parsear_ics(texto: str) -> list[tuple[datetime, str]]:
 
 def _eventos_entre(ctx, desde: datetime, hasta: datetime) -> list[tuple[datetime, str]]:
     eventos: list[tuple[datetime, str]] = []
+    from . import google
+
+    if google.conectado(ctx):
+        try:
+            eventos += google.eventos_google(ctx, desde, hasta)
+        except Exception as error:
+            logging.warning("Google Calendar: %s", error)
     for url in ctx.aj.get("integraciones.calendarios_ics", []) or []:
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "JarvisPC"}), timeout=10) as r:
@@ -93,8 +100,11 @@ def _eventos_entre(ctx, desde: datetime, hasta: datetime) -> list[tuple[datetime
     categoria="integraciones", ejemplos=["qué tengo hoy"], prioridad=74,
 )
 def agenda(ctx, cuando: str = "hoy"):
-    if not ctx.aj.get("integraciones.calendarios_ics"):
-        return "No tengo ningún calendario configurado. Añade su URL iCal en config.yaml."
+    from . import google
+
+    if not ctx.aj.get("integraciones.calendarios_ics") and not google.conectado(ctx):
+        return ("No tengo ningún calendario. Conecta Google (python -m jarvis --conectar google) "
+                "o añade una URL iCal en config.yaml.")
     cuando = "semana" if "semana" in cuando else cuando
     hoy = datetime.combine(date.today(), datetime.min.time())
     desde, hasta = {"hoy": (datetime.now() - timedelta(hours=1), hoy + timedelta(days=1)),
@@ -124,10 +134,14 @@ def _cabecera(valor: str | None) -> str:
     categoria="integraciones", ejemplos=["¿tengo correos nuevos?"],
 )
 def correos(ctx, cuantos: int = 5):
+    from . import google
+
+    if google.conectado(ctx):
+        return google.correos_gmail(ctx, cuantos)
     cfg = ctx.aj.get("integraciones.correo", {})
     clave = os.getenv("JARVIS_CORREO_PASSWORD")
     if not (cfg.get("imap") and cfg.get("usuario") and clave):
-        return "El correo no está configurado (servidor IMAP en config.yaml y contraseña en .env)."
+        return "El correo no está configurado: conecta Google (python -m jarvis --conectar google) o pon IMAP en config.yaml."
     with imaplib.IMAP4_SSL(cfg["imap"]) as imap:
         imap.login(cfg["usuario"], clave)
         imap.select("INBOX", readonly=True)
@@ -150,6 +164,12 @@ def correos(ctx, cuantos: int = 5):
     categoria="integraciones", peligroso=True,
 )
 def enviar_correo(ctx, para: str, asunto: str, cuerpo: str):
+    from . import google
+
+    if google.conectado(ctx):
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.\w+", para):
+            return Resultado(f"'{para}' no parece una dirección de correo.", ok=False)
+        return google.enviar_gmail(ctx, para, asunto, cuerpo)
     cfg = ctx.aj.get("integraciones.correo", {})
     clave = os.getenv("JARVIS_CORREO_PASSWORD")
     if not (cfg.get("smtp") and cfg.get("usuario") and clave):

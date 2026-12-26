@@ -34,6 +34,39 @@ def existe(binario: str) -> bool:
     return shutil.which(binario) is not None
 
 
+# Nombres de teclas en español/inglés → nombre canónico (el de pynput.Key).
+ALIAS_TECLAS = {
+    "control": "ctrl", "ctrl": "ctrl", "ctl": "ctrl", "mayusculas": "shift", "mayuscula": "shift", "mayus": "shift",
+    "shift": "shift", "alt": "alt", "altgr": "alt_gr", "windows": "cmd", "win": "cmd", "super": "cmd", "cmd": "cmd",
+    "comando": "cmd", "meta": "cmd", "intro": "enter", "enter": "enter", "return": "enter", "escape": "esc", "esc": "esc",
+    "tab": "tab", "tabulador": "tab", "espacio": "space", "space": "space", "suprimir": "delete", "supr": "delete",
+    "delete": "delete", "borrar": "backspace", "retroceso": "backspace", "backspace": "backspace", "arriba": "up",
+    "abajo": "down", "izquierda": "left", "derecha": "right", "up": "up", "down": "down", "left": "left", "right": "right",
+    "inicio": "home", "home": "home", "fin": "end", "end": "end", "repag": "page_up", "avpag": "page_down",
+    "pageup": "page_up", "pagedown": "page_down", "mas": "+", "menos": "-", "coma": ",", "punto": ".",
+}
+
+
+def parsear_combinacion(texto: str) -> list[str]:
+    """'control shift m', 'Ctrl+Shift+M', 'alt f4' → ['ctrl', 'shift', 'm']."""
+    import re
+    import unicodedata
+
+    texto = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    texto = re.sub(r"\b(la tecla|tecla|y|mas)\b(?=\s)", " ", texto)
+    teclas = []
+    for parte in re.split(r"[\s+]+", texto.strip()):
+        if not parte:
+            continue
+        if parte in ALIAS_TECLAS:
+            teclas.append(ALIAS_TECLAS[parte])
+        elif re.fullmatch(r"f([1-9]|1[0-2])", parte) or len(parte) == 1:
+            teclas.append(parte)
+        else:
+            raise ValueError(f"No conozco la tecla «{parte}».")
+    return teclas
+
+
 class Plataforma:
     nombre = "generica"
 
@@ -171,6 +204,25 @@ class Plataforma:
         from pynput.keyboard import Controller
 
         Controller().type(texto)
+
+    def pulsar_teclas(self, teclas: list[str]) -> None:
+        """Pulsa una combinación de teclas en la ventana activa (['ctrl', 'shift', 'm'])."""
+        from pynput.keyboard import Controller, Key
+
+        k = Controller()
+        objetos = [t if len(t) == 1 else getattr(Key, t) for t in teclas]
+        for o in objetos:
+            k.press(o)
+        for o in reversed(objetos):
+            k.release(o)
+
+    def enfocar_app(self, nombre: str) -> bool:
+        """Trae al frente una ventana cuyo programa o título contenga ``nombre``. False si no se puede."""
+        return False
+
+    def que_suena(self) -> str | None:
+        """'Artista - Canción' de lo que se esté reproduciendo, '' si nada, None si no se sabe."""
+        return None
 
     def portapapeles_leer(self) -> str:
         import pyperclip

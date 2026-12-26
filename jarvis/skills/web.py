@@ -32,16 +32,43 @@ def buscar_web(ctx, consulta: str = ""):
     return f"Buscando {consulta}."
 
 
+def primer_video(consulta: str) -> str | None:
+    """Id del primer vídeo de los resultados de YouTube (sin clave de API)."""
+    import re
+
+    req = urllib.request.Request(
+        "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(consulta),
+        headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36",
+                 "Accept-Language": "es-ES,es;q=0.9", "Cookie": "CONSENT=YES+1; SOCS=CAI"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        html = r.read().decode("utf-8", "replace")
+    m = re.search(r'"videoRenderer":\{"videoId":"([\w-]{11})"', html) or re.search(r'"videoId":"([\w-]{11})"', html)
+    return m.group(1) if m else None
+
+
 @comando(
-    "youtube", "Busca vídeos en YouTube en el navegador.",
-    parametros={"consulta": "Texto a buscar en YouTube"},
-    patrones=[r"(busca en youtube|pon en youtube|busca youtube|youtube|ver en youtube) (?P<consulta>.+)", r"(abre )?(el )?youtube"],
-    categoria="web", ejemplos=["pon en YouTube lofi"], prioridad=55,
+    "youtube", "Busca en YouTube; con reproducir=true abre directamente el primer vídeo.",
+    parametros={"consulta": "Qué buscar en YouTube", "reproducir": {"type": "boolean", "description": "Abrir el primer vídeo en vez de la lista"}},
+    patrones=[r"(?P<reproducir>pon|ponme|reproduce|ver|mira|quiero ver) (en youtube|en el youtube) (?P<consulta>.+)",
+              r"(?P<reproducir>pon|ponme|reproduce|ver|mira|quiero ver) (?P<consulta>.+) (en|de) youtube",
+              r"(busca en youtube|busca youtube|youtube) (?P<consulta>.+)",
+              r"(busca|buscame) (?P<consulta>.+) en youtube",
+              r"(abre )?(el )?youtube"],
+    categoria="web", ejemplos=["pon en YouTube lofi", "busca tutoriales de Python en YouTube"], prioridad=55,
 )
-def youtube(ctx, consulta: str = ""):
+def youtube(ctx, consulta: str = "", reproducir: bool = False):
     if not consulta:
         ctx.plataforma.abrir_url("https://www.youtube.com")
         return "Abriendo YouTube."
+    if reproducir:
+        try:
+            video = primer_video(consulta)
+        except Exception as error:
+            logging.warning("YouTube: %s", error)
+            video = None
+        if video:
+            ctx.plataforma.abrir_url(f"https://www.youtube.com/watch?v={video}")
+            return f"Poniendo {consulta} en YouTube."
     ctx.plataforma.abrir_url("https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(consulta))
     return f"Buscando {consulta} en YouTube."
 

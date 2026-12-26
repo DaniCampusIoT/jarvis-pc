@@ -86,6 +86,12 @@ perfiles:
   casa:
     tts: {velocidad: 165}
 
+# Acciones con nombre en otras apps ("silencia el micro en Teams", "me gusta en
+# Spotify"): Jarvis trae la app al frente y pulsa el atajo. Añade o cambia las tuyas.
+apps_acciones:
+  teams: {micro: ctrl+shift+m, camara: ctrl+shift+o, colgar: ctrl+shift+h}
+  # obs: {grabar: ctrl+shift+r}
+
 clima:
   ciudad: Sevilla
 

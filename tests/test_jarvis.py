@@ -562,3 +562,101 @@ def test_estado_sistema():
     d = estado_sistema()
     assert 0 <= d["ram"]["pct"] <= 100 and d["nucleos"] >= 1
     assert isinstance(d["procesos"], list) and "discos" in d
+
+
+# ── Integraciones: Google, GitHub y manejo de otras apps ───────────────────
+
+@pytest.mark.parametrize("frase, comando", [
+    ("silencia el micro en Teams", "accion_app"), ("cuelga", "accion_app"), ("me gusta en Spotify", "accion_app"),
+    ("pon música de Queen en Spotify", "spotify"), ("busca gatos en youtube", "youtube"),
+    ("pon lofi en youtube", "youtube"), ("pulsa control shift m", "pulsar_teclas"), ("cambia a Teams", "enfocar_app"),
+    ("qué suena", "que_suena"), ("léeme el último correo", "leer_correo"), ("busca correos de Amazon", "buscar_correo"),
+    ("crea un evento dentista mañana a las 10", "crear_evento"), ("notificaciones de GitHub", "github_notificaciones"),
+    ("mis pull requests de GitHub", "github_prs"), ("abre spotify", "abrir_app"), ("busca recetas de paella", "buscar_web"),
+])
+def test_enrutado_integraciones(frase, comando):
+    encontrado = REGISTRO.emparejar(frase)
+    assert encontrado and encontrado[0].nombre == comando
+
+
+def test_parsear_combinacion_y_codigos():
+    from jarvis.plataforma.base import parsear_combinacion
+    from jarvis.plataforma.linux import codigo_linux
+    assert parsear_combinacion("Control Mayúsculas M") == ["ctrl", "shift", "m"]
+    assert parsear_combinacion("alt+F4") == ["alt", "f4"]
+    assert [codigo_linux(t) for t in parsear_combinacion("ctrl shift m")] == [29, 42, 50]
+    with pytest.raises(ValueError):
+        parsear_combinacion("control patata")
+
+
+def test_resolver_accion():
+    from jarvis.skills.escritorio import resolver_accion
+    teams = {k: v for k, v in DEFAULTS["apps_acciones"]["teams"].items()}
+    assert resolver_accion(teams, "silénciame") == "micro"
+    assert resolver_accion(teams, "quita la cámara") == "camara"
+    assert resolver_accion(teams, "sal de la reunión") == "colgar"
+    assert resolver_accion(teams, "baila") is None
+
+
+def test_accion_app_enfoca_y_pulsa(asistente, monkeypatch):
+    pulsadas = []
+    monkeypatch.setattr(asistente.plataforma, "enfocar_app", lambda n: n == "teams")
+    monkeypatch.setattr(asistente.plataforma, "pulsar_teclas", pulsadas.append)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    assert asistente.procesar("silencia el micro en Teams") == "Micro cambiado."
+    assert pulsadas == [["ctrl", "shift", "m"]]
+    asistente.procesar("cuelga")  # sin decir la app: la reunión que esté abierta
+    assert pulsadas[-1] == ["ctrl", "shift", "h"]
+
+
+def test_gmail_texto_de_mensaje():
+    import base64
+
+    from jarvis.skills.google import texto_de_mensaje
+    b = lambda t: base64.urlsafe_b64encode(t.encode()).decode().rstrip("=")  # noqa: E731
+    payload = {"mimeType": "multipart/alternative", "parts": [
+        {"mimeType": "text/html", "body": {"data": b("<p>Hola <b>Dani</b></p>")}},
+        {"mimeType": "text/plain", "body": {"data": b("Hola Dani, ¿quedamos?")}}]}
+    assert texto_de_mensaje(payload) == "Hola Dani, ¿quedamos?"
+    assert texto_de_mensaje({"mimeType": "text/html", "body": {"data": b("<div>Solo <i>html</i></div>")}}) == "Solo html"
+
+
+def test_google_sin_conectar(asistente):
+    assert "--conectar google" in asistente.procesar("léeme el último correo")
+    assert "--conectar google" in asistente.procesar("crea un evento dentista mañana a las 10")
+
+
+def test_crear_evento_google(asistente, monkeypatch):
+    import jarvis.skills.google as g
+    enviado = []
+
+    class Sesion:
+        def request(self, metodo, url, **kw):
+            enviado.append((metodo, url, kw))
+            return type("R", (), {"status_code": 200, "content": b"{}", "json": lambda s: {}})()
+
+    monkeypatch.setattr(g, "conectado", lambda ctx: True)
+    monkeypatch.setattr(g, "sesion", lambda ctx: Sesion())
+    r = asistente.procesar("crea un evento dentista mañana a las 10")
+    assert "Dentista" in r and "10:00" in r
+    metodo, url, kw = enviado[0]
+    assert metodo == "POST" and url.endswith("/events") and kw["json"]["summary"] == "Dentista"
+    assert kw["json"]["start"]["dateTime"][11:16] == "10:00"
+
+
+def test_github_con_token(monkeypatch):
+    import io
+
+    import jarvis.skills.github as gh
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    pedidas = []
+
+    def abrir(req, timeout):
+        pedidas.append(req)
+        return io.BytesIO(json.dumps([{"repository": {"name": "jarvis-pc"}, "subject": {"title": "Arreglar voz"},
+                                       "reason": "review_requested"}]).encode())
+
+    monkeypatch.setattr(gh.urllib.request, "urlopen", abrir)
+    texto = gh.github_notificaciones(None)
+    assert "jarvis-pc: Arreglar voz (te piden revisión)" in texto
+    assert pedidas[0].get_header("Authorization") == "Bearer x"
