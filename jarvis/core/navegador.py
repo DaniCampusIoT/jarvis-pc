@@ -18,6 +18,7 @@ Instalación (opcional):
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import re
 import threading
@@ -121,9 +122,11 @@ class Navegador:
             self._pw.stop()
             self._pw = None
             raise SinNavegador(f"No he podido abrir Chromium ({error}). Ejecuta: python -m playwright install chromium") from None
+        # Con ventana, que la página siga el tamaño de la ventana (si no, parpadea al redimensionar).
+        tamano = {"no_viewport": True} if visible else {"viewport": {"width": 1280, "height": 900}}
         self._contexto = self._browser.new_context(
             storage_state=str(self.sesion) if self.sesion.exists() else None, locale="es-ES",
-            accept_downloads=True, viewport={"width": 1280, "height": 900})
+            accept_downloads=True, **tamano)
         self._contexto.set_default_timeout(20000)
         self.pagina = self._contexto.new_page()
         self._contexto.on("page", self._nueva_pestana)
@@ -258,19 +261,39 @@ class Navegador:
 
     # ── iniciar sesión a mano ─────────────────────────────────────
     def sesion_manual(self, url: str = "https://www.google.com") -> None:
-        """Abre una ventana para que el usuario inicie sesión; al cerrarla se guardan las cookies."""
+        """Abre una ventana para que el usuario inicie sesión; se van guardando las cookies."""
         self._lanzar(visible=True)
         self.pagina.goto(url)
         print("Inicia sesión en las webs que quieras que use Jarvis y cierra la ventana al terminar.")
+        ultimo = ""
         try:
             while True:
                 abiertas = [p for p in self._contexto.pages if not p.is_closed()]
                 if not abiertas:
                     break
-                self._contexto.storage_state(path=str(self.sesion))
-                abiertas[0].wait_for_timeout(1500)
+                texto = json.dumps(self._estado_sin_parpadeo(abiertas), ensure_ascii=False)
+                if texto != ultimo:
+                    self.sesion.write_text(texto, encoding="utf-8")
+                    self.sesion.chmod(0o600)
+                    ultimo = texto
+                abiertas[0].wait_for_timeout(3000)
         except Exception:
             pass  # se cerró el navegador
-        if self.sesion.exists():
-            self.sesion.chmod(0o600)
         self.cerrar()
+
+    def _estado_sin_parpadeo(self, paginas) -> dict:
+        """Como storage_state(), pero sin abrir páginas ocultas (eso hacía parpadear la ventana):
+        cookies + localStorage de las pestañas abiertas + lo guardado antes del resto de webs."""
+        try:
+            anterior = {o["origin"]: o for o in json.loads(self.sesion.read_text(encoding="utf-8")).get("origins", [])}
+        except (OSError, ValueError, AttributeError):
+            anterior = {}
+        for p in paginas:
+            try:
+                origen = p.evaluate("location.origin")
+                datos = p.evaluate("Object.entries(localStorage).map(([name, value]) => ({name, value}))")
+            except Exception:
+                continue
+            if origen and origen != "null":
+                anterior[origen] = {"origin": origen, "localStorage": datos}
+        return {"cookies": self._contexto.cookies(), "origins": [o for o in anterior.values() if o.get("localStorage")]}
