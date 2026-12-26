@@ -77,3 +77,43 @@ class PlataformaWindows(Plataforma):
             return [d.FriendlyName for d in AudioUtilities.GetAllDevices() if d.FriendlyName and str(d.state).endswith("Active")]
         except Exception:
             return None
+
+    def apps_usando_microfono(self) -> list[str] | None:
+        # Windows anota en el registro qué programas usan el micrófono:
+        # LastUsedTimeStop == 0 significa que lo están usando ahora mismo.
+        try:
+            import winreg
+        except ImportError:
+            return None
+        raiz = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+        propio = os.path.basename(os.sys.executable).lower()
+        apps: list[str] = []
+
+        def revisar(ruta: str) -> None:
+            try:
+                clave = winreg.OpenKey(winreg.HKEY_CURRENT_USER, ruta)
+            except OSError:
+                return
+            with clave:
+                i = 0
+                while True:
+                    try:
+                        nombre = winreg.EnumKey(clave, i)
+                    except OSError:
+                        break
+                    i += 1
+                    if nombre == "NonPackaged":
+                        revisar(ruta + "\\NonPackaged")
+                        continue
+                    try:
+                        with winreg.OpenKey(clave, nombre) as sub:
+                            parada, _ = winreg.QueryValueEx(sub, "LastUsedTimeStop")
+                    except OSError:
+                        continue
+                    if parada == 0:
+                        app = nombre.split("#")[-1].lower().removesuffix(".exe")
+                        if app and app != propio.removesuffix(".exe"):
+                            apps.append(app)
+
+        revisar(raiz)
+        return apps

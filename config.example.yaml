@@ -11,7 +11,7 @@ voz:
   whisper_device: cpu          # cuda si tienes GPU NVIDIA
   umbral_silencio_rms: 300     # sube si corta antes de tiempo, baja si no corta
   seguimiento_segundos: 6      # tras responder, escucha sin "oye Jarvis" (0 = no)
-  motor_activacion: auto       # auto | openwakeword | vosk
+  motor_activacion: auto       # auto (Vosk en español + openWakeWord) | openwakeword | vosk
   oww_modelos: [hey_jarvis]    # o la ruta a tu propio modelo .onnx/.tflite
   oww_umbral: 0.5
 
@@ -50,9 +50,8 @@ memoria_semantica:
   motor: auto                  # auto | fastembed | ollama | lexico
 
 contexto:
-  deteccion_automatica: true   # modo reunión/juego según las apps abiertas
-  apps_reunion: [zoom, teams, ms-teams, webex, skype, slack-huddle]
-  apps_juego: [steam_game, gamescope, eldenring, cs2, valorant]
+  deteccion_automatica: true   # reunión = otra app usa el micrófono; juego = uno de estos procesos
+  apps_juego: [gamescope, eldenring, cs2, valorant-win64-shipping]
   reunion_pausa_microfono: true
 
 eventos:

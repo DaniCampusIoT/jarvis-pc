@@ -357,15 +357,20 @@ def test_monitor_eventos_y_contexto(asistente):
         ReglaEvento("app_abierta", ["modo trabajo"], app="code"),
         ReglaEvento("bateria_baja", ["avísame"], umbral=15),
     ]
-    base = {"procesos": {"bash"}, "bateria": (40, False), "discos": {"/"}, "auriculares": False, "red": True}
+    base = {"procesos": {"bash"}, "bateria": (40, False), "discos": {"/"}, "auriculares": False, "red": True, "microfono": []}
     assert m.revisar(base) == []
     eventos = m.revisar({**base, "procesos": {"bash", "code"}, "auriculares": True, "bateria": (14, False)})
     assert set(eventos) == {"auriculares_conectados", "app_abierta", "bateria_baja"}
     assert sorted(ordenes) == sorted(["volumen al 30", "modo trabajo", "avísame"])
-    # Una videollamada activa el modo reunión y al cerrarla vuelve a normal.
-    m.revisar({**base, "procesos": {"bash", "zoom"}})
+    # Tener Teams abierto no es estar en una reunión; usar el micrófono, sí.
+    m.revisar({**base, "procesos": {"bash", "teams", "zoom"}, "microfono": []})
+    assert asistente.situacion == "normal"
+    m.revisar({**base, "microfono": ["zoom"]})
     assert asistente.situacion == "reunion"
-    m.revisar(base)
+    m.revisar({**base, "microfono": []})
+    assert asistente.situacion == "normal"
+    # pavucontrol mide el nivel del micrófono, pero no es una llamada.
+    m.revisar({**base, "microfono": ["pavucontrol"]})
     assert asistente.situacion == "normal"
 
 
@@ -458,3 +463,49 @@ def test_claude_sin_credenciales(asistente, monkeypatch):
     respuesta = agente.responder("hola", lambda *a: "")
     assert respuesta.texto == SIN_CREDENCIALES and not agente.disponible
     del anthropic
+
+
+def test_modo_manual_se_respeta_durante_la_llamada(asistente):
+    from jarvis.core.monitor import Monitor
+
+    asistente.plataforma.notificar = lambda *a, **k: None
+    m = Monitor(asistente)
+    asistente.servicios["monitor"] = m
+    base = {"procesos": set(), "microfono": []}
+    m.revisar(base)
+    m.revisar({**base, "microfono": ["teams"]})
+    assert asistente.situacion == "reunion"
+    asistente.procesar("modo normal")
+    m.revisar({**base, "microfono": ["teams"]})
+    assert asistente.situacion == "normal"  # no vuelve a reunión mientras dure la llamada
+    asistente.procesar("modo no molestar")
+    m.revisar(base)
+    assert asistente.situacion == "no_molestar"  # al colgar no pisa el modo manual
+
+
+def test_palabra_de_activacion_aproximada():
+    from jarvis.io.voz_entrada import es_activacion
+
+    palabras = ["jarvis", "oye jarvis", "hey jarvis"]
+    for oido in ["oye jarvis", "ey yarvis", "oye jarbis", "hey harvis"]:
+        assert es_activacion(oido, palabras), oido
+    for oido in ["qué hora es", "jardines", "oye javier", "travis"]:
+        assert not es_activacion(oido, palabras), oido
+
+
+def test_apps_que_graban_microfono_linux():
+    from jarvis.plataforma.linux import apps_de_source_outputs
+
+    salida = """Source Output #41
+\tDriver: PipeWire
+\tProperties:
+\t\tapplication.name = "ALSA plug-in [python3.14]"
+\t\tapplication.process.id = "1234"
+\t\tapplication.process.binary = "python3.14"
+Source Output #57
+\tProperties:
+\t\tapplication.name = "Microsoft Teams"
+\t\tapplication.process.id = "999"
+\t\tapplication.process.binary = "teams-for-linux"
+"""
+    assert apps_de_source_outputs(salida, 1234) == ["teams-for-linux"]
