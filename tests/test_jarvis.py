@@ -684,3 +684,10 @@ def test_leer_correo_resume_con_ia(asistente, monkeypatch):
     assert r == "Correo de Ana, «Factura». Ana te manda la factura."
     assert "\u034f" not in pedido[0] and "\u200c" not in pedido[0]
     assert "te escribo por la factura" in asistente.procesar("léeme el último correo completo")
+
+
+@pytest.mark.parametrize("frase", ["Escribe un correo a carrión 024 diciendo hola mundo", "escribe un mensaje a Ana",
+                                   "escribe a Ana que llego tarde"])
+def test_redactar_no_teclea(frase):
+    encontrado = REGISTRO.emparejar(frase)
+    assert encontrado is None or encontrado[0].nombre != "dictar"
