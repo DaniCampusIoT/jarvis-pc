@@ -3,11 +3,59 @@
 from __future__ import annotations
 
 import configparser
+import logging
 import os
 import shlex
 from pathlib import Path
 
 from .base import NoSoportado, Plataforma, ejecutar, existe, lanzar
+
+
+def es_wayland() -> bool:
+    return bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+
+
+def imagen_negra(ruta: Path) -> bool:
+    """¿Es la captura (casi) toda negra? Pasa en Wayland al capturar por X11."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return False
+    with Image.open(ruta) as img:
+        img.thumbnail((64, 64))
+        extremos = img.convert("L").getextrema()
+    return extremos[1] < 8
+
+
+def captura_portal(archivo: Path, espera: float = 60) -> Path:
+    """Captura con org.freedesktop.portal.Screenshot (jeepney, D-Bus puro Python)."""
+    import secrets
+    import shutil
+    from urllib.parse import unquote, urlparse
+
+    from jeepney import DBusAddress, MatchRule, MessageType, message_bus, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+
+    with open_dbus_connection(bus="SESSION") as conexion:
+        token = "jarvis_" + secrets.token_hex(6)
+        emisor = conexion.unique_name.lstrip(":").replace(".", "_")
+        peticion = f"/org/freedesktop/portal/desktop/request/{emisor}/{token}"
+        regla = MatchRule(type="signal", interface="org.freedesktop.portal.Request", member="Response", path=peticion)
+        conexion.send_and_get_reply(message_bus.AddMatch(regla))
+        with conexion.filter(regla) as cola:
+            portal = DBusAddress("/org/freedesktop/portal/desktop", bus_name="org.freedesktop.portal.Desktop",
+                                 interface="org.freedesktop.portal.Screenshot")
+            opciones = {"handle_token": ("s", token), "interactive": ("b", False)}
+            respuesta = conexion.send_and_get_reply(new_method_call(portal, "Screenshot", "sa{sv}", ("", opciones)))
+            if respuesta.header.message_type == MessageType.error:
+                raise RuntimeError(f"el portal rechazó la captura: {respuesta.body}")
+            senal = conexion.recv_until_filtered(cola, timeout=espera)
+    codigo, resultados = senal.body
+    if codigo != 0:
+        raise PermissionError("captura cancelada o sin permiso del sistema")
+    origen = Path(unquote(urlparse(resultados["uri"][1]).path))
+    shutil.move(str(origen), archivo)
+    return archivo
 
 
 def apps_de_source_outputs(texto: str, pid_propio: int) -> list[str]:
@@ -151,14 +199,41 @@ class PlataformaLinux(Plataforma):
             super().notificar(titulo, mensaje)
 
     def captura(self, destino: Path) -> Path:
-        try:
-            return super().captura(destino)
-        except Exception:
-            from datetime import datetime
+        """Captura la pantalla completa.
 
-            archivo = destino / f"captura_{datetime.now():%Y%m%d_%H%M%S}.png"
-            for cmd in (["gnome-screenshot", "-f", str(archivo)], ["spectacle", "-b", "-n", "-o", str(archivo)], ["scrot", str(archivo)]):
-                if existe(cmd[0]):
-                    ejecutar(cmd)
-                    return archivo
-            raise
+        En Wayland las herramientas de X11 (mss, PIL) devuelven una imagen
+        negra, así que se usa el portal de escritorio (xdg-desktop-portal),
+        que funciona en GNOME, KDE y wlroots; la primera vez el sistema
+        puede pedir permiso. Si una captura sale negra se prueba la siguiente.
+        """
+        from datetime import datetime
+
+        destino.mkdir(parents=True, exist_ok=True)
+        archivo = destino / f"captura_{datetime.now():%Y%m%d_%H%M%S}.png"
+        metodos = [("portal", lambda: captura_portal(archivo))]
+        if existe("grim"):
+            metodos.append(("grim", lambda: ejecutar(["grim", str(archivo)])))
+        if existe("gnome-screenshot"):
+            metodos.append(("gnome-screenshot", lambda: ejecutar(["gnome-screenshot", "-f", str(archivo)])))
+        if existe("spectacle"):
+            metodos.append(("spectacle", lambda: ejecutar(["spectacle", "-b", "-n", "-o", str(archivo)])))
+        x11 = [("mss", lambda: Plataforma.captura(self, destino))]
+        if existe("scrot"):
+            x11.append(("scrot", lambda: ejecutar(["scrot", "-o", str(archivo)])))
+        metodos = metodos + x11 if es_wayland() else x11 + metodos
+
+        errores = []
+        for nombre, metodo in metodos:
+            try:
+                resultado = metodo()
+                ruta = resultado if isinstance(resultado, Path) else archivo
+                if not ruta.exists():
+                    raise FileNotFoundError("no se generó la imagen")
+                if imagen_negra(ruta):
+                    ruta.unlink(missing_ok=True)
+                    raise ValueError("la imagen sale en negro")
+                return ruta
+            except Exception as error:
+                logging.debug("Captura con %s fallida: %s", nombre, error)
+                errores.append(f"{nombre}: {error}")
+        raise NoSoportado("No he podido capturar la pantalla (" + "; ".join(errores) + ")")

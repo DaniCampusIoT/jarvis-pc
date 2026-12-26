@@ -5,6 +5,7 @@ API HTTP local (solo 127.0.0.1) y panel web de Jarvis.
 
     POST /orden          {"texto": "..."}            → {"respuesta": "..."}
     GET  /api/estado     resumen para el panel
+    GET  /api/sistema    CPU, memoria, discos, batería, red y procesos
     GET  /api/rutinas    contenido de rutinas.yaml
     PUT  /api/rutinas    guarda rutinas.yaml (se valida antes)
     POST /api/automatizar {"orden", "hora", "dias"}
@@ -85,6 +86,54 @@ def estado_panel(asistente) -> dict:
     }
 
 
+def estado_sistema() -> dict:
+    """Uso del equipo para la pestaña Sistema del panel."""
+    import os
+    import platform
+    import time
+
+    import psutil
+
+    memoria = psutil.virtual_memory()
+    swap = psutil.swap_memory()
+    discos = []
+    vistos = set()
+    for d in psutil.disk_partitions(all=False):
+        if d.fstype in {"squashfs", "tmpfs", "overlay"} or "/snap/" in d.mountpoint or d.device in vistos:
+            continue
+        vistos.add(d.device)
+        try:
+            uso = psutil.disk_usage(d.mountpoint)
+        except OSError:
+            continue
+        discos.append({"nombre": d.mountpoint, "usado": uso.used, "total": uso.total, "pct": uso.percent})
+    bateria = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+    red = psutil.net_io_counters()
+    procesos = []
+    for p in psutil.process_iter(["name", "memory_info", "cpu_percent"]):
+        try:
+            procesos.append({"nombre": p.info["name"] or "?", "ram": p.info["memory_info"].rss,
+                             "cpu": p.info["cpu_percent"] or 0.0})
+        except (psutil.Error, AttributeError, TypeError):
+            continue
+    procesos.sort(key=lambda x: (x["cpu"], x["ram"]), reverse=True)
+    return {
+        "equipo": platform.node(),
+        "sistema": f"{platform.system()} {platform.release()}",
+        "cpu": psutil.cpu_percent(interval=None),
+        "nucleos": psutil.cpu_count() or 1,
+        "carga": list(os.getloadavg()) if hasattr(os, "getloadavg") else None,
+        "ram": {"usado": memoria.used, "total": memoria.total, "pct": memoria.percent},
+        "swap": {"usado": swap.used, "total": swap.total, "pct": swap.percent},
+        "discos": discos[:6],
+        "bateria": None if bateria is None else {"pct": round(bateria.percent), "cargando": bool(bateria.power_plugged)},
+        "red": {"enviado": red.bytes_sent, "recibido": red.bytes_recv},
+        "arranque": psutil.boot_time(),
+        "ahora": time.time(),
+        "procesos": procesos[:8],
+    }
+
+
 def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto: int = PUERTO_POR_DEFECTO, asistente=None):
     token = obtener_token(carpeta_datos)
     hosts = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
@@ -128,6 +177,8 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 return self._responder(404, {"error": "panel no disponible"})
             if self.path == "/api/estado":
                 return self._responder(200, estado_panel(asistente))
+            if self.path == "/api/sistema":
+                return self._responder(200, estado_sistema())
             if self.path == "/api/rutinas":
                 ruta = asistente.aj.ruta("rutinas")
                 return self._responder(200, {"yaml": ruta.read_text(encoding="utf-8") if ruta.exists() else ""})
