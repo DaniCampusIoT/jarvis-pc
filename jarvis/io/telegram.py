@@ -48,6 +48,24 @@ class BotTelegram:
         except Exception as error:
             logging.warning("Telegram: no se pudo enviar: %s", error)
 
+    def enviar_archivo(self, chat_id: int, ruta, texto: str = "") -> None:
+        """Envía un archivo (sendDocument, multipart/form-data)."""
+        import uuid
+        from pathlib import Path
+
+        ruta = Path(ruta)
+        limite = "----jarvis" + uuid.uuid4().hex
+        partes = []
+        for nombre, valor in (("chat_id", str(chat_id)), ("caption", texto[:1000])):
+            partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="{nombre}"\r\n\r\n{valor}\r\n'.encode())
+        cabecera = (f'--{limite}\r\nContent-Disposition: form-data; name="document"; filename="{ruta.name}"\r\n'
+                    "Content-Type: application/octet-stream\r\n\r\n").encode()
+        cuerpo = b"".join(partes) + cabecera + ruta.read_bytes() + f"\r\n--{limite}--\r\n".encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{self.token}/sendDocument", data=cuerpo,
+                                     headers={"Content-Type": f"multipart/form-data; boundary={limite}"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            r.read()
+
     def avisar(self, titulo: str, texto: str) -> None:
         if self.aj.get("integraciones.telegram.reenviar_avisos", True):
             for chat in self.permitidos:

@@ -95,6 +95,23 @@ google:
     palabras: []                   # palabras del asunto
     importantes_de_gmail: false    # además, los que Gmail marca como importantes
 
+# Resumen del día al arrancar Jarvis por primera vez cada mañana (entre esas horas).
+# Para una hora fija: «automatiza resumen del día a las 8:30 entre semana».
+resumen_manana: {al_iniciar: true, desde_hora: 5, hasta_hora: 13}
+
+# Búsqueda dentro de tus documentos (índice local en data/documentos.db).
+documentos:
+  indexar: true
+  carpetas: [documentos, escritorio, descargas]   # o rutas: ~/Trabajo
+
+# Encargos (modo agente): tareas largas en segundo plano.
+encargos:
+  max_pasos: 40
+  max_busquedas_web: 10
+  simultaneos: 2
+  carpeta: ""                 # por defecto Documentos/Informes de Jarvis
+  enviar_por_telegram: true
+
 # Acciones con nombre en otras apps ("silencia el micro en Teams", "me gusta en
 # Spotify"): Jarvis trae la app al frente y pulsa el atajo. Añade o cambia las tuyas.
 apps_acciones:

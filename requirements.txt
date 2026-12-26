@@ -27,6 +27,7 @@ spotipy
 google-auth           # Gmail y Google Calendar (python -m jarvis --conectar google)
 google-auth-oauthlib
 requests
+pypdf                 # leer y resumir PDF
 
 # ── Solo Windows ──────────────────────────────────────────
 pycaw; sys_platform == "win32"

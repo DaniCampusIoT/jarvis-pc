@@ -221,6 +221,52 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
 textarea.editor { width: 100%; min-height: 420px; font: 13px/1.6 var(--mono); resize: vertical; tab-size: 2; }
 textarea.bloc { width: 100%; min-height: 220px; resize: vertical; }
 
+/* ── Correo, agenda y encargos ──────────────────────────────────────────── */
+.barra { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.barra .campo { margin: 0; flex: 1; min-width: 220px; }
+.correo-li { cursor: pointer; border-radius: 10px; padding: 9px 10px !important; align-items: flex-start !important; transition: background .15s; }
+.correo-li:hover, .correo-li[aria-current="true"] { background: rgba(255,255,255,.05); }
+.correo-li[aria-current="true"] { box-shadow: inset 2px 0 0 var(--acento); }
+.correo-li .de { font-weight: 500; }
+.correo-li.nuevo .de, .correo-li.nuevo .asunto { font-weight: 700; color: #fff; }
+.correo-li .asunto { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.correo-li .extracto { display: block; color: var(--texto-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marca-nuevo { width: 8px; height: 8px; border-radius: 50%; background: var(--acento); flex: none; margin-top: 7px; }
+.marca-nuevo.no { background: transparent; }
+.lista-correo { max-height: calc(100vh - 290px); overflow: auto; }
+.lector h3 { margin: 0 0 4px; font-size: 17px; }
+.lector .texto { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; max-height: calc(100vh - 470px); overflow: auto; padding: 12px 0; border-top: 1px solid var(--cristal-borde); margin-top: 12px; color: #dcdcdc; }
+.semana { display: grid; grid-template-columns: 46px repeat(7, 1fr); position: relative; }
+.semana .cab { padding: 6px 4px 8px; text-align: center; font-size: 12px; color: var(--texto-2); border-bottom: 1px solid var(--cristal-borde); }
+.semana .cab b { display: block; font-size: 18px; color: var(--texto); font-weight: 600; }
+.semana .cab.hoy b { color: var(--acento); }
+.semana .todo-dia { min-height: 26px; border-bottom: 1px solid var(--cristal-borde); padding: 3px 2px; display: flex; flex-direction: column; gap: 2px; }
+.semana .horas { position: relative; }
+.semana .hora { height: 44px; font-size: 11px; color: var(--texto-3); text-align: right; padding-right: 6px; transform: translateY(-7px); font-variant-numeric: tabular-nums; }
+.semana .dia { position: relative; border-left: 1px solid rgba(255,255,255,.05); background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px); background-size: 100% 44px; }
+.semana .dia.hoy { background-color: rgba(51,140,237,.05); }
+.evento { position: absolute; left: 3px; right: 3px; border-radius: 6px; padding: 3px 6px; font-size: 12px; line-height: 1.3; overflow: hidden; cursor: pointer;
+  background: rgba(51,140,237,.26); border-left: 3px solid var(--acento); color: #e6f0fc; box-shadow: 0 0 0 2px rgba(7,9,13,.9); transition: filter .15s; }
+.evento:hover, .evento:focus-visible { filter: brightness(1.25); z-index: 3; outline: none; }
+.evento small { display: block; color: #b4cdee; font-variant-numeric: tabular-nums; }
+.evento.pasado { opacity: .55; }
+.chip-dia { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: rgba(152,135,239,.22); border-left: 3px solid var(--acento-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: default; }
+.ahora-linea { position: absolute; left: 0; right: 0; height: 2px; background: #ff7374; z-index: 4; pointer-events: none; }
+.ahora-linea::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ff7374; }
+.estado-e { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--cristal-borde); white-space: nowrap; }
+.estado-e.en_curso { color: #cfe3fb; border-color: rgba(51,140,237,.5); }
+.estado-e.terminado { color: #9be3a6; border-color: rgba(10,172,35,.5); }
+.estado-e.fallido, .estado-e.cancelado { color: #ffb3b3; border-color: rgba(220,60,61,.5); }
+.girando { display: inline-block; width: 10px; height: 10px; border: 2px solid rgba(51,140,237,.3); border-top-color: var(--acento); border-radius: 50%; animation: girar 1s linear infinite; vertical-align: -1px; margin-right: 4px; }
+@keyframes girar { to { transform: rotate(360deg); } }
+details.pasos summary { cursor: pointer; color: var(--texto-2); font-size: 12px; margin-top: 6px; }
+details.pasos ol { margin: 6px 0 0; padding-left: 18px; font: 12px/1.6 var(--mono); color: var(--texto-3); max-height: 180px; overflow: auto; }
+.informe { overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; max-height: 60vh; overflow: auto; }
+.resumen-dia { line-height: 1.7; }
+.resumen-dia .fila { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.05); }
+.resumen-dia .fila:first-child { border-top: 0; }
+.resumen-dia .fila > b { width: 110px; flex: none; color: var(--texto-2); font-weight: 500; }
+
 /* ── Avisos (toasts) ─────────────────────────────────────────────────────── */
 .avisos { position: fixed; right: 18px; bottom: 18px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
 .aviso-t { padding: 11px 14px; border-radius: 12px; animation: entrar .3s both; display: flex; gap: 10px; align-items: flex-start; }
@@ -274,6 +320,9 @@ textarea.bloc { width: 100%; min-height: 220px; resize: vertical; }
     <!-- Inicio -->
     <section class="vista" id="v-inicio" role="tabpanel" aria-label="Inicio">
       <div class="rejilla">
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Resumen del día</h2>
+          <span class="extra"><button class="boton mini" id="b-resumen-voz">Léemelo</button> <button class="boton mini" id="b-resumen">Actualizar</button></span></div>
+          <div class="cuerpo"><div class="resumen-dia" id="resumen-dia"><div class="vacio">Preparando el resumen…</div></div></div></div>
         <div class="cristal tarjeta c3"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Procesador</h2></div>
           <div class="cuerpo"><div class="cifra"><span class="valor" id="t-cpu">–</span><span class="detalle" id="t-cpu-d">&nbsp;</span></div><div class="chispa" id="ch-cpu-mini"></div></div></div>
         <div class="cristal tarjeta c3"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Memoria</h2></div>
@@ -310,6 +359,47 @@ textarea.bloc { width: 100%; min-height: 220px; resize: vertical; }
           <div class="sugerencias" id="sugerencias"></div>
           <form class="entrada-chat" id="form-chat" autocomplete="off"><input id="entrada-chat" placeholder="Escribe a Jarvis…" aria-label="Mensaje"><button class="boton lleno">Enviar</button></form>
         </div>
+      </div>
+    </section>
+
+    <!-- Correo -->
+    <section class="vista" id="v-correo" role="tabpanel" aria-label="Correo" hidden>
+      <div class="barra">
+        <form class="campo" id="form-correo" autocomplete="off"><input id="buscar-correo" placeholder="Buscar: Ana, factura, from:banco…" aria-label="Buscar correo"><button class="boton">Buscar</button></form>
+        <div class="segmentos" role="group" aria-label="Filtro de correo" id="filtros-correo"></div>
+        <button class="boton" id="b-correo">Actualizar</button>
+      </div>
+      <div class="rejilla">
+        <div class="cristal tarjeta c5"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Bandeja de entrada</h2><span class="extra" id="n-correo"></span></div>
+          <div class="cuerpo"><ul class="lista lista-correo" id="lista-correo"></ul></div></div>
+        <div class="cristal tarjeta c7"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Mensaje</h2></div>
+          <div class="cuerpo lector" id="lector"><div class="vacio">Elige un correo de la lista.</div></div></div>
+      </div>
+    </section>
+
+    <!-- Agenda -->
+    <section class="vista" id="v-agenda" role="tabpanel" aria-label="Agenda" hidden>
+      <div class="barra">
+        <button class="boton" id="sem-ant" aria-label="Semana anterior">‹</button>
+        <button class="boton" id="sem-hoy">Hoy</button>
+        <button class="boton" id="sem-sig" aria-label="Semana siguiente">›</button>
+        <b id="rango-semana" style="margin-left:6px"></b>
+        <form class="campo" data-orden="crea un evento {}" style="margin-left:auto;max-width:460px"><input placeholder="Nuevo: dentista mañana a las 17:30" aria-label="Nuevo evento"><button class="boton lleno">Crear</button></form>
+      </div>
+      <div class="cristal tarjeta"><div class="cuerpo" style="padding:0 12px 12px 0"><div class="semana" id="semana"></div></div></div>
+      <p class="meta" id="fuente-agenda" style="margin-top:10px"></p>
+    </section>
+
+    <!-- Encargos -->
+    <section class="vista" id="v-encargos" role="tabpanel" aria-label="Encargos" hidden>
+      <div class="rejilla">
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Nuevo encargo</h2><span class="extra">Jarvis lo hace solo en segundo plano y te avisa al terminar</span></div>
+          <div class="cuerpo"><form id="form-encargo" autocomplete="off">
+            <textarea id="texto-encargo" rows="3" style="width:100%;resize:vertical" placeholder="Prepárame un informe con las ofertas de ingeniero óptico de esta semana a partir de mis correos" aria-label="Encargo"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><span class="meta">No envía, borra ni compra nada: lo que necesite tu permiso lo deja propuesto en el informe.</span><button class="boton lleno">Encargar</button></div>
+          </form></div></div>
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Encargos</h2><span class="extra" id="n-encargos"></span></div>
+          <div class="cuerpo"><ul class="lista" id="lista-encargos"></ul></div></div>
       </div>
     </section>
 
@@ -432,6 +522,9 @@ const ICONOS = {
   bloc: "M5 4h10l4 4v12H5z|M15 4v4h4|M8 12h8|M8 16h6",
   dado: "M5 5h14v14H5z|M9 9h.01|M15 15h.01|M15 9h.01|M9 15h.01|M12 12h.01",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 8h.01|M11 12h1v5h1",
+  correo: "M3 6h18v12H3z|M3 7l9 6 9-6",
+  agenda: "M4 5h16v15H4z|M4 10h16|M8 3v4|M16 3v4",
+  encargos: "M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z",
 };
 
 /* ── API ──────────────────────────────────────────────────────────────────── */
@@ -468,10 +561,10 @@ const hace = iso => { const s = (Date.now() - new Date(iso)) / 1000; if (s < 60)
 const pct = v => `${Math.round(v)}`;
 
 /* ── Pestañas ─────────────────────────────────────────────────────────────── */
-const PESTANAS = [["inicio", "Inicio"], ["chat", "Chat"], ["sistema", "Sistema"], ["productividad", "Productividad"], ["costumbres", "Costumbres"], ["rutinas", "Rutinas"], ["utilidades", "Utilidades"], ["historial", "Historial"]];
+const PESTANAS = [["inicio", "Inicio"], ["chat", "Chat"], ["correo", "Correo"], ["agenda", "Agenda"], ["encargos", "Encargos"], ["sistema", "Sistema"], ["productividad", "Productividad"], ["costumbres", "Costumbres"], ["rutinas", "Rutinas"], ["utilidades", "Utilidades"], ["historial", "Historial"]];
 let activa = localStorage.getItem("jarvis_pestana") || "inicio";
 for (const [id, nombre] of PESTANAS) {
-  $("pestanas").append(h("button", { class: "pestana", role: "tab", id: "p-" + id, "aria-controls": "v-" + id, onclick: () => mostrar(id) }, icono(ICONOS[id]), h("span", {}, nombre), id === "productividad" ? h("span", { class: "cuenta", id: "cuenta-prod" }) : null));
+  $("pestanas").append(h("button", { class: "pestana", role: "tab", id: "p-" + id, "aria-controls": "v-" + id, onclick: () => mostrar(id) }, icono(ICONOS[id]), h("span", {}, nombre), id === "productividad" ? h("span", { class: "cuenta", id: "cuenta-prod" }) : id === "correo" ? h("span", { class: "cuenta", id: "cuenta-correo" }) : null));
 }
 function mostrar(id) {
   activa = id; localStorage.setItem("jarvis_pestana", id);
@@ -480,11 +573,14 @@ function mostrar(id) {
   }
   const v = $("v-" + id); v.classList.remove("entrar"); void v.offsetWidth; v.classList.add("entrar");
   if (id === "chat") $("entrada-chat").focus();
+  if (id === "correo") cargarCorreo();
+  if (id === "agenda") cargarAgenda();
+  if (id === "encargos") cargarEncargos();
   pintarChispas();
 }
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("entrada-comando").focus(); }
-  if (e.altKey && /^[1-8]$/.test(e.key)) { e.preventDefault(); mostrar(PESTANAS[+e.key - 1][0]); }
+  if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); mostrar(PESTANAS[+e.key - 1][0]); }
 });
 
 /* ── Modos ────────────────────────────────────────────────────────────────── */
@@ -820,9 +916,210 @@ for (const [id, nombre, desc, ico, construir, ancho] of UTILIDADES) {
   $("lanzador").append(h("button", { class: "app-util cristal", onclick: () => ventana(id, nombre, construir, ancho) }, i, h("b", {}, nombre), h("small", {}, desc)));
 }
 
+
+/* ── Resumen del día ──────────────────────────────────────────────────────── */
+async function cargarResumen() {
+  let d; try { d = await api("/api/resumen"); } catch (e) { $("resumen-dia").replaceChildren(h("div", { class: "vacio" }, "No he podido preparar el resumen.")); return; }
+  const filas = [];
+  const fila = (t, ...c) => filas.push(h("div", { class: "fila" }, h("b", {}, t), h("span", {}, ...c)));
+  if (d.clima) fila("Tiempo", d.clima);
+  if (d.agenda) fila("Agenda", d.agenda.length ? d.agenda.map(e => (e.hora ? e.hora + " " : "") + e.titulo).join(" · ") : "Nada hoy");
+  if ("correos_sin_leer" in d) fila("Correo", `${d.correos_sin_leer} sin leer`, ...(d.correos_importantes || []).length ? [" · importantes: ", d.correos_importantes.map(c => `${c.de} (${c.asunto})`).join("; ")] : []);
+  if ((d.recordatorios || []).length) fila("Recordatorios", d.recordatorios.map(r => `${r.hora} ${r.texto}`).join(" · "));
+  if ((d.tareas || []).length) fila("Tareas", `${d.tareas.length}: ` + d.tareas.slice(0, 5).join(" · ") + (d.tareas.length > 5 ? "…" : ""));
+  if (d.github && d.github.total) fila("GitHub", `${d.github.total} notificaciones` + (d.github.revisiones ? `, ${d.github.revisiones} piden tu revisión` : ""));
+  $("resumen-dia").replaceChildren(...(filas.length ? filas : [h("div", { class: "vacio" }, "Todo tranquilo por hoy.")]));
+}
+$("b-resumen").onclick = cargarResumen;
+$("b-resumen-voz").onclick = () => orden("resumen del día", { silencio: true });
+
+/* ── Correo ───────────────────────────────────────────────────────────────── */
+const FILTROS = [["", "Todos"], ["sin_leer", "Sin leer"], ["destacados", "Destacados"], ["importantes", "Importantes"]];
+let filtroCorreo = "", correoActual = null, correos = [];
+for (const [id, nombre] of FILTROS) $("filtros-correo").append(h("button", { "aria-pressed": String(id === ""), onclick: ev => {
+  filtroCorreo = id; for (const b of $("filtros-correo").children) b.setAttribute("aria-pressed", b === ev.currentTarget); cargarCorreo();
+} }, nombre));
+const horaCorreo = iso => { if (!iso) return ""; const d = new Date(iso), hoy = new Date(); return d.toDateString() === hoy.toDateString() ? d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("es-ES", { day: "numeric", month: "short" }); };
+async function cargarCorreo() {
+  const q = $("buscar-correo").value.trim();
+  $("n-correo").textContent = "Cargando…";
+  let d; try { d = await api(`/api/correo?filtro=${filtroCorreo}&q=${encodeURIComponent(q)}`); } catch (e) { $("n-correo").textContent = ""; $("lista-correo").replaceChildren(h("li", { class: "vacio" }, e.message)); return; }
+  if (!d.conectado) {
+    $("n-correo").textContent = "";
+    $("lista-correo").replaceChildren(h("li", { class: "vacio", style: "white-space:normal" }, "Conecta tu cuenta de Google para ver aquí tu correo: .venv/bin/python -m jarvis --conectar google"));
+    return;
+  }
+  correos = d.correos;
+  $("n-correo").textContent = `${d.sin_leer} sin leer`;
+  $("cuenta-correo").textContent = d.sin_leer ? (d.sin_leer > 99 ? "99+" : d.sin_leer) : "";
+  $("lista-correo").replaceChildren(...(correos.length ? correos.map(c => h("li", { class: "correo-li" + (c.sin_leer ? " nuevo" : ""), tabindex: 0, "aria-current": String(c.id === correoActual), onclick: () => abrirCorreo(c), onkeydown: ev => { if (ev.key === "Enter") abrirCorreo(c); } },
+    h("span", { class: "marca-nuevo" + (c.sin_leer ? "" : " no"), title: c.sin_leer ? "Sin leer" : "" }),
+    h("span", { class: "txt" }, h("span", { style: "display:flex;gap:8px" }, h("span", { class: "de txt" }, (c.destacado ? "★ " : "") + c.de), h("span", { class: "meta" }, horaCorreo(c.fecha))),
+      h("span", { class: "asunto" }, c.asunto), h("span", { class: "extracto" }, c.extracto)))) : [h("li", { class: "vacio" }, "No hay correos.")]));
+}
+async function abrirCorreo(c) {
+  correoActual = c.id;
+  for (const li of $("lista-correo").children) li.setAttribute("aria-current", "false");
+  const lector = $("lector"); lector.replaceChildren(h("div", { class: "vacio" }, "Abriendo…"));
+  let m; try { m = await api(`/api/correo/mensaje?id=${encodeURIComponent(c.id)}`); } catch (e) { lector.replaceChildren(h("div", { class: "vacio" }, e.message)); return; }
+  if (c.sin_leer) { c.sin_leer = false; cargarCorreo(); }
+  const accion = (a, etiqueta, txt) => h("button", { class: "boton mini", onclick: async () => {
+    try { await api("/api/correo/accion", "POST", { id: c.id, accion: a }); aviso(txt); if (a === "archivar") { lector.replaceChildren(h("div", { class: "vacio" }, "Archivado.")); correoActual = null; } cargarCorreo(); } catch (e) { aviso(e.message, true); }
+  } }, etiqueta);
+  const respuesta = h("textarea", { rows: 4, style: "width:100%;resize:vertical", placeholder: "Escribe tu respuesta…", "aria-label": "Respuesta" });
+  const enviar = h("button", { class: "boton lleno", onclick: async () => {
+    const t = respuesta.value.trim(); if (!t) return;
+    if (!confirm(`¿Enviar esta respuesta a ${m.de}?\n\n${t}`)) return;
+    enviar.disabled = true;
+    try { const r = await api("/api/correo/responder", "POST", { id: c.id, texto: t }); aviso(r.respuesta); respuesta.value = ""; } catch (e) { aviso(e.message, true); }
+    enviar.disabled = false;
+  } }, "Enviar respuesta");
+  lector.replaceChildren(
+    h("h3", {}, m.asunto || "(sin asunto)"),
+    h("div", { class: "meta", style: "white-space:normal" }, `De: ${m.de}`), h("div", { class: "meta", style: "white-space:normal" }, `Para: ${m.para} · ${m.fecha}`),
+    h("div", { class: "fila-botones", style: "justify-content:flex-start;margin-top:10px" }, accion("archivar", "Archivar", "Archivado."), accion("no_leido", "Marcar como no leído", "Marcado como no leído."), accion(c.destacado ? "quitar_destacado" : "destacar", c.destacado ? "Quitar estrella" : "Destacar", c.destacado ? "Sin estrella." : "Destacado.")),
+    h("div", { class: "texto" }, m.texto || "(sin texto)"),
+    h("div", { style: "margin-top:10px" }, respuesta, h("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-top:8px" },
+      h("span", { class: "meta" }, "O díselo a Jarvis: «contesta a … que …»"), enviar)));
+}
+$("form-correo").addEventListener("submit", ev => { ev.preventDefault(); cargarCorreo(); });
+$("b-correo").onclick = cargarCorreo;
+setInterval(() => { if (activa === "correo" && document.visibilityState === "visible") cargarCorreo(); }, 60000);
+
+/* ── Agenda (vista semanal) ───────────────────────────────────────────────── */
+const H_INI = 7, H_FIN = 23, ALTO_H = 44;
+const lunes = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+let semana = lunes(new Date());
+const isoDia = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const hhmm = d => d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+async function cargarAgenda() {
+  const dias = [...Array(7)].map((_, i) => { const d = new Date(semana); d.setDate(d.getDate() + i); return d; });
+  $("rango-semana").textContent = `${dias[0].toLocaleDateString("es-ES", { day: "numeric", month: "short" })} – ${dias[6].toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}`;
+  let d; try { d = await api(`/api/agenda?desde=${isoDia(semana)}&dias=7`); } catch (e) { $("semana").replaceChildren(h("div", { class: "vacio", style: "grid-column:1/-1;padding:14px" }, e.message)); return; }
+  $("fuente-agenda").textContent = d.fuente === "google" ? "Google Calendar · clic en un evento para abrirlo o unirte a la videollamada" : d.fuente === "ics" ? "Calendarios iCal configurados" : "Sin calendario: conecta Google (--conectar google) o añade un calendario iCal en config.yaml";
+  const hoy = isoDia(new Date()), ahora = new Date();
+  const g = $("semana"); g.replaceChildren(h("div", { class: "cab" }));
+  for (const dia of dias) g.append(h("div", { class: "cab" + (isoDia(dia) === hoy ? " hoy" : "") }, dia.toLocaleDateString("es-ES", { weekday: "short" }), h("b", {}, dia.getDate())));
+  g.append(h("div", { class: "todo-dia meta", style: "font-size:10px;text-align:right;padding-right:6px" }, "todo el día"));
+  const porDia = dias.map(() => []), todoDia = dias.map(() => []);
+  for (const ev of d.eventos) {
+    const ini = new Date(ev.inicio), fin = new Date(ev.fin);
+    dias.forEach((dia, i) => {
+      const finDia = new Date(dia); finDia.setDate(finDia.getDate() + 1);
+      if (ini < finDia && fin > dia) (ev.todo_el_dia ? todoDia : porDia)[i].push(ev);
+    });
+  }
+  todoDia.forEach(lista => g.append(h("div", { class: "todo-dia" }, ...lista.map(ev => h("span", { class: "chip-dia", title: ev.titulo }, ev.titulo)))));
+  const horas = h("div", { class: "horas" }); for (let x = H_INI; x < H_FIN; x++) horas.append(h("div", { class: "hora" }, x ? `${x}:00` : "")); g.append(horas);
+  dias.forEach((dia, i) => {
+    const col = h("div", { class: "dia" + (isoDia(dia) === hoy ? " hoy" : ""), style: `height:${(H_FIN - H_INI) * ALTO_H}px` });
+    // columnas para eventos solapados
+    const evs = porDia[i].map(ev => ({ ev, ini: new Date(ev.inicio), fin: new Date(ev.fin) })).sort((a, b) => a.ini - b.ini);
+    // carriles por grupo de eventos solapados (los que no chocan con nada usan todo el ancho)
+    let grupo = [], carriles = [], finGrupo = 0;
+    const cerrar = () => { for (const x of grupo) x.n = carriles.length; grupo = []; carriles = []; };
+    for (const e of evs) {
+      if (grupo.length && e.ini >= finGrupo) cerrar();
+      let c = carriles.findIndex(f => f <= e.ini); if (c < 0) { c = carriles.length; carriles.push(e.fin); } else carriles[c] = e.fin;
+      e.carril = c; grupo.push(e); finGrupo = Math.max(finGrupo, +e.fin);
+    }
+    cerrar();
+    for (const e of evs) {
+      const minIni = Math.max(H_INI * 60, (e.ini < dia ? 0 : e.ini.getHours() * 60 + e.ini.getMinutes()));
+      const finRef = e.fin.toDateString() === dia.toDateString() ? e.fin.getHours() * 60 + e.fin.getMinutes() : 24 * 60;
+      const minFin = Math.min(H_FIN * 60, Math.max(finRef, minIni + 20));
+      if (minFin <= H_INI * 60 || minIni >= H_FIN * 60) continue;
+      const ancho = 100 / e.n;
+      const el = h("div", { class: "evento" + (e.fin < ahora ? " pasado" : ""), tabindex: 0, role: "button",
+        style: `top:${(minIni - H_INI * 60) / 60 * ALTO_H}px;height:${(minFin - minIni) / 60 * ALTO_H - 2}px;left:calc(${e.carril * ancho}% + 3px);width:calc(${ancho}% - 6px);right:auto`,
+        "aria-label": `${e.ev.titulo}, ${hhmm(e.ini)} a ${hhmm(e.fin)}` },
+        h("b", {}, e.ev.titulo), h("small", {}, `${hhmm(e.ini)}–${hhmm(e.fin)}${e.ev.enlace ? " · videollamada" : ""}`));
+      const abrir = () => { const u = e.ev.enlace || e.ev.url; if (u) window.open(u, "_blank", "noopener"); };
+      el.addEventListener("click", abrir); el.addEventListener("keydown", k => { if (k.key === "Enter") abrir(); });
+      el.addEventListener("pointermove", ev => { tooltip.replaceChildren(h("b", {}, e.ev.titulo), " ", h("span", {}, `${hhmm(e.ini)}–${hhmm(e.fin)}${e.ev.lugar ? " · " + e.ev.lugar : ""}`)); tooltip.style.display = ""; tooltip.style.left = (ev.clientX + 14) + "px"; tooltip.style.top = (ev.clientY - 34) + "px"; });
+      el.addEventListener("pointerleave", () => { tooltip.style.display = "none"; });
+      col.append(el);
+    }
+    if (isoDia(dia) === hoy) {
+      const m_ = ahora.getHours() * 60 + ahora.getMinutes();
+      if (m_ >= H_INI * 60 && m_ < H_FIN * 60) col.append(h("div", { class: "ahora-linea", style: `top:${(m_ - H_INI * 60) / 60 * ALTO_H}px` }));
+    }
+    g.append(col);
+  });
+}
+$("sem-ant").onclick = () => { semana.setDate(semana.getDate() - 7); cargarAgenda(); };
+$("sem-sig").onclick = () => { semana.setDate(semana.getDate() + 7); cargarAgenda(); };
+$("sem-hoy").onclick = () => { semana = lunes(new Date()); cargarAgenda(); };
+setInterval(() => { if (activa === "agenda" && document.visibilityState === "visible") cargarAgenda(); }, 120000);
+
+/* ── Encargos ─────────────────────────────────────────────────────────────── */
+const ESTADOS_E = { en_curso: "En marcha", terminado: "Terminado", fallido: "Fallido", cancelado: "Cancelado" };
+async function cargarEncargos() {
+  let d; try { d = await api("/api/encargos"); } catch (e) { return; }
+  const activos = d.encargos.filter(e => e.estado === "en_curso").length;
+  $("n-encargos").textContent = activos ? `${activos} en marcha` : `${d.encargos.length}`;
+  if (!d.ia) $("n-encargos").textContent = "Necesitan la IA configurada";
+  lista("lista-encargos", d.encargos, e => h("li", { style: "align-items:flex-start" },
+    h("span", { class: "estado-e " + e.estado }, e.estado === "en_curso" ? h("span", { class: "girando" }) : null, ESTADOS_E[e.estado] || e.estado),
+    h("span", { class: "txt", style: "white-space:normal" }, h("b", {}, e.peticion),
+      h("div", { class: "meta", style: "white-space:normal" }, `${fechaCorta(e.inicio)}${e.fin ? " → " + fechaCorta(e.fin) : ""} · ${e.pasos.length} pasos`),
+      e.resumen ? h("div", { style: "margin-top:4px;color:var(--texto-2)" }, e.resumen) : null,
+      e.pasos.length ? h("details", { class: "pasos" }, h("summary", {}, "Ver pasos"), h("ol", {}, ...e.pasos.map(p => h("li", {}, p)))) : null),
+    h("span", { style: "display:flex;gap:6px;flex-direction:column" },
+      e.estado === "terminado" ? h("button", { class: "boton mini", onclick: () => verInforme(e) }, "Ver informe") : null,
+      e.estado === "en_curso" ? h("button", { class: "boton mini", onclick: async () => { try { aviso((await api("/api/encargo/cancelar", "POST", { id: e.id })).respuesta); cargarEncargos(); } catch (x) { aviso(x.message, true); } } }, "Cancelar") : null)),
+    "Aún no has encargado nada. Prueba: «encárgate de comparar tarifas de luz con lo que pago ahora».");
+}
+/* Markdown mínimo y seguro (solo nodos de texto): títulos, listas, tablas, negrita, enlaces. */
+function enLinea(texto) {
+  const partes = []; const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|`([^`]+)`/g; let ult = 0, m_;
+  while ((m_ = re.exec(texto))) {
+    partes.push(texto.slice(ult, m_.index));
+    partes.push(m_[1] ? h("b", {}, m_[1]) : m_[2] ? h("a", { href: m_[3], target: "_blank", rel: "noopener", style: "color:#8cc0f5" }, m_[2]) : h("code", {}, m_[4]));
+    ult = re.lastIndex;
+  }
+  partes.push(texto.slice(ult)); return partes;
+}
+function markdown(md) {
+  const salida = []; const lineas = md.split("\n"); let i = 0;
+  while (i < lineas.length) {
+    const l = lineas[i];
+    if (/^#{1,4} /.test(l)) { const n = l.match(/^#+/)[0].length; salida.push(h("h" + Math.min(n + 2, 6), { style: "margin:14px 0 6px" }, ...enLinea(l.replace(/^#+ /, "")))); i++; continue; }
+    if (/^\s*\|/.test(l)) {
+      const filas = []; while (i < lineas.length && /^\s*\|/.test(lineas[i])) { if (!/^\s*\|[\s:|-]+\|\s*$/.test(lineas[i])) filas.push(lineas[i].trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim())); i++; }
+      salida.push(h("table", { class: "tabla", style: "margin:8px 0" }, h("thead", {}, h("tr", {}, ...filas[0].map(c => h("th", {}, ...enLinea(c))))), h("tbody", {}, ...filas.slice(1).map(f => h("tr", {}, ...f.map(c => h("td", {}, ...enLinea(c))))))));
+      continue;
+    }
+    if (/^\s*([-*]|\d+\.) /.test(l)) {
+      const ordenada = /^\s*\d+\./.test(l); const items = [];
+      while (i < lineas.length && /^\s*([-*]|\d+\.) /.test(lineas[i])) { items.push(h("li", {}, ...enLinea(lineas[i].replace(/^\s*([-*]|\d+\.) /, "")))); i++; }
+      salida.push(h(ordenada ? "ol" : "ul", { style: "margin:6px 0;padding-left:20px" }, ...items)); continue;
+    }
+    if (/^---+\s*$/.test(l)) { salida.push(h("hr", { style: "border:0;border-top:1px solid var(--cristal-borde)" })); i++; continue; }
+    if (l.trim()) { const par = []; while (i < lineas.length && lineas[i].trim() && !/^(#|\s*\||\s*[-*] |\s*\d+\. |---)/.test(lineas[i])) par.push(lineas[i++]); salida.push(h("p", { style: "margin:6px 0" }, ...enLinea(par.join(" ")))); continue; }
+    i++;
+  }
+  return salida;
+}
+async function verInforme(e) {
+  let d; try { d = await api(`/api/encargos/informe?id=${encodeURIComponent(e.id)}`); } catch (x) { aviso(x.message, true); return; }
+  ventana("informe-" + e.id, "Informe", c => {
+    c.append(h("div", { class: "informe" }, ...markdown(d.texto)),
+      h("div", { class: "fila-botones", style: "margin-top:12px;justify-content:flex-end" },
+        h("button", { class: "boton", onclick: () => navigator.clipboard.writeText(d.texto).then(() => aviso("Copiado")) }, "Copiar"),
+        h("button", { class: "boton lleno", onclick: () => api("/api/encargo/abrir", "POST", { id: e.id }).then(r => aviso(r.respuesta), x => aviso(x.message, true)) }, "Abrir el archivo")));
+  }, 620);
+}
+$("form-encargo").addEventListener("submit", async ev => {
+  ev.preventDefault(); const t = $("texto-encargo").value.trim(); if (!t) return;
+  try { await api("/api/encargo", "POST", { peticion: t }); $("texto-encargo").value = ""; aviso("Encargo en marcha. Te aviso al terminar."); cargarEncargos(); } catch (x) { aviso(x.message, true); }
+});
+setInterval(() => { if (activa === "encargos" && document.visibilityState === "visible") cargarEncargos(); }, 4000);
+
 /* ── Arranque ─────────────────────────────────────────────────────────────── */
 mostrar(PESTANAS.some(p => p[0] === activa) ? activa : "inicio");
-refrescar(); refrescarSistema();
+refrescar(); refrescarSistema(); cargarResumen();
+setInterval(cargarResumen, 15 * 60000);
 setInterval(refrescar, 5000); setInterval(refrescarSistema, 2000);
 })();
 </script>

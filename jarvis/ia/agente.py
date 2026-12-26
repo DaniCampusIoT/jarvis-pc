@@ -205,7 +205,7 @@ class AgenteAnthropic(Agente):
     def _herramientas(self) -> list[dict]:
         herramientas = list(self.herramientas)
         if self.aj.get("ia.busqueda_web", True):
-            herramientas.append({"type": "web_search_20260318", "name": "web_search", "max_uses": 3})
+            herramientas.append({"type": "web_search_20260318", "name": "web_search", "max_uses": int(self.aj.get("ia.max_busquedas_web", 3))})
         return herramientas
 
     def _herramientas_stream(self) -> list[dict]:
@@ -213,7 +213,7 @@ class AgenteAnthropic(Agente):
         # (la validamos nosotros con validar_entrada antes de ejecutar).
         propias = [{**h, "eager_input_streaming": True} for h in self.herramientas]
         if self.aj.get("ia.busqueda_web", True):
-            propias.append({"type": "web_search_20260318", "name": "web_search", "max_uses": 3})
+            propias.append({"type": "web_search_20260318", "name": "web_search", "max_uses": int(self.aj.get("ia.max_busquedas_web", 3))})
         return propias
 
     def _peticion(self) -> dict[str, Any]:

@@ -21,6 +21,7 @@ no se envían cabeceras CORS, así que otras webs no pueden usar la API.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import secrets
 import threading
@@ -134,6 +135,95 @@ def estado_sistema() -> dict:
     }
 
 
+
+def datos_panel(asistente, ruta: str, params: dict) -> dict:
+    """GET de las pestañas Correo, Agenda, Resumen y Encargos."""
+    from datetime import date, datetime, timedelta
+
+    from ..skills import google
+
+    if ruta == "/api/resumen":
+        from ..skills.resumen import datos_resumen
+
+        return datos_resumen(asistente, github=params.get("github", "1") != "0")
+    if ruta == "/api/encargos/informe":
+        from ..skills.encargos import gestor
+
+        e = next((x for x in gestor(asistente).encargos if x.id == params["id"] and x.informe), None)
+        if e is None or not Path(e.informe).exists():
+            raise KeyError(ruta)
+        return {"texto": Path(e.informe).read_text(encoding="utf-8"), "ruta": e.informe}
+    if ruta == "/api/encargos":
+        from ..skills.encargos import gestor
+
+        return {"ia": bool(asistente.agente.disponible),
+                "encargos": [e.publico() for e in reversed(gestor(asistente).encargos)][:30]}
+    if ruta == "/api/correo":
+        if not google.conectado(asistente):
+            return {"conectado": False, "correos": []}
+        consulta = params.get("q", "").strip()
+        if consulta and not re.search(r"\w+:", consulta):
+            consulta = google.consulta_gmail(consulta)
+        filtro = {"sin_leer": "is:unread", "destacados": "is:starred", "importantes": "is:important"}.get(params.get("filtro", ""), "")
+        return google.bandeja(asistente, " ".join(x for x in ("in:inbox", filtro, consulta) if x), int(params.get("n", 25)))
+    if ruta == "/api/correo/mensaje":
+        if not google.conectado(asistente):
+            return {"conectado": False}
+        datos = google.mensaje(asistente, params["id"])
+        if datos.get("sin_leer") and params.get("marcar", "1") == "1":
+            google.modificar(asistente, params["id"], "leido")
+        return datos
+    if ruta == "/api/agenda":
+        inicio = date.fromisoformat(params["desde"]) if params.get("desde") else date.today() - timedelta(days=date.today().weekday())
+        dias = max(1, min(int(params.get("dias", 7)), 42))
+        desde = datetime.combine(inicio, datetime.min.time())
+        hasta = desde + timedelta(days=dias)
+        if google.conectado(asistente):
+            return {"fuente": "google", "desde": inicio.isoformat(), "dias": dias,
+                    "eventos": google.eventos_rango(asistente, desde, hasta)}
+        from ..skills.integraciones import _eventos_entre
+
+        eventos = [{"id": f"ics{n}", "titulo": t, "inicio": i.isoformat(timespec="minutes"),
+                    "fin": (i + timedelta(hours=1)).isoformat(timespec="minutes"),
+                    "todo_el_dia": i.time() == datetime.min.time(), "lugar": "", "enlace": None, "url": ""}
+                   for n, (i, t) in enumerate(_eventos_entre(asistente, desde, hasta))]
+        return {"fuente": "ics" if asistente.aj.get("integraciones.calendarios_ics") else "ninguna",
+                "desde": inicio.isoformat(), "dias": dias, "eventos": eventos}
+    raise KeyError(ruta)
+
+
+def accion_panel(asistente, ruta: str, cuerpo: dict) -> dict:
+    """POST de las pestañas Correo y Encargos. Lo pide el usuario a mano desde el panel (con su token)."""
+    from ..skills import google
+
+    if ruta == "/api/correo/accion":
+        accion = str(cuerpo["accion"])
+        if accion not in {"archivar", "leido", "no_leido", "destacar", "quitar_destacado"}:
+            raise ValueError(accion)
+        google.modificar(asistente, str(cuerpo["id"]), accion)
+        return {"respuesta": "Hecho."}
+    if ruta == "/api/correo/responder":
+        texto = str(cuerpo["texto"]).strip()
+        if not texto:
+            raise ValueError("texto vacío")
+        _, enviar = google.preparar_respuesta(google.sesion(asistente), str(cuerpo["id"]), texto)
+        return {"respuesta": enviar()}
+    from ..skills.encargos import gestor
+
+    if ruta == "/api/encargo":
+        return {"respuesta": "En marcha.", "encargo": gestor(asistente).lanzar(str(cuerpo["peticion"])).publico()}
+    if ruta == "/api/encargo/abrir":
+        e = next((x for x in gestor(asistente).encargos if x.id == str(cuerpo["id"]) and x.informe), None)
+        if e is None or not Path(e.informe).exists():
+            raise ValueError("ese informe ya no existe")
+        asistente.plataforma.abrir(Path(e.informe))
+        return {"respuesta": "Abriendo el informe."}
+    if ruta == "/api/encargo/cancelar":
+        g = gestor(asistente)
+        e = next((x for x in g.encargos if x.id == str(cuerpo["id"])), None)
+        return {"respuesta": "Cancelado." if e and g.cancelar(e) else "No estaba en marcha."}
+    raise KeyError(ruta)
+
 def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto: int = PUERTO_POR_DEFECTO, asistente=None):
     token = obtener_token(carpeta_datos)
     hosts = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
@@ -179,6 +269,18 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 return self._responder(200, estado_panel(asistente))
             if self.path == "/api/sistema":
                 return self._responder(200, estado_sistema())
+            ruta_get, _, query = self.path.partition("?")
+            if ruta_get.startswith(("/api/correo", "/api/agenda", "/api/resumen", "/api/encargos")):
+                from urllib.parse import parse_qs
+
+                params = {k: v[0] for k, v in parse_qs(query).items()}
+                try:
+                    return self._responder(200, datos_panel(asistente, ruta_get, params))
+                except KeyError:
+                    return self._responder(404, {"error": "ruta desconocida"})
+                except Exception as error:
+                    logging.warning("Panel %s: %s", ruta_get, error)
+                    return self._responder(502, {"error": str(error)})
             if self.path == "/api/rutinas":
                 ruta = asistente.aj.ruta("rutinas")
                 return self._responder(200, {"yaml": ruta.read_text(encoding="utf-8") if ruta.exists() else ""})
@@ -225,6 +327,14 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
             if self.path == "/api/atajo/borrar":
                 n = asistente.memoria.borrar_atajo(str(cuerpo.get("frase", "")))
                 return self._responder(200, {"respuesta": "Atajo olvidado." if n else "No existía."})
+            if self.path in ("/api/correo/accion", "/api/correo/responder", "/api/encargo", "/api/encargo/cancelar", "/api/encargo/abrir"):
+                try:
+                    return self._responder(200, accion_panel(asistente, self.path, cuerpo))
+                except (KeyError, ValueError) as error:
+                    return self._responder(400, {"error": f"petición no válida: {error}"})
+                except Exception as error:
+                    logging.warning("Panel %s: %s", self.path, error)
+                    return self._responder(502, {"error": str(error)})
             if self.path == "/api/tarea/completar":
                 hecha = asistente.memoria.completar_tarea(str(cuerpo.get("texto", "")))
                 return self._responder(200, {"respuesta": f"Tachada: {hecha}" if hecha else "No encontrada."})

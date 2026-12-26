@@ -788,3 +788,188 @@ def test_vigilante_avisa_una_vez(asistente, google_falso, monkeypatch):
     assert avisos[-1] == "Correo nuevo de Ana: Planes." and len(avisos) == 2
     VigilanteGoogle(asistente).revisar(ahora + timedelta(minutes=4))  # tras reiniciar no repite
     assert len(avisos) == 2
+
+
+# ── Bloques 2-7 ───────────────────────────────────────────────────
+def test_resumen_dia_texto():
+    from jarvis.skills.resumen import texto_resumen
+
+    t = texto_resumen({"clima": "Soleado.", "agenda": [{"hora": "10:00", "titulo": "Daily"}], "correos_sin_leer": 3,
+                       "correos_importantes": [{"de": "Ana", "asunto": "Cena"}], "tareas": ["informe"],
+                       "recordatorios": [], "github": {"total": 2, "revisiones": 1}}, "Dani")
+    assert "Dani" in t and "a las 10:00 Daily" in t and "3 correos sin leer" in t and "Ana, Cena" in t
+    assert "Tareas pendientes: 1, informe." in t and "2 notificaciones; en 1 te piden revisión." in t
+    assert REGISTRO.emparejar("ponme al día")[0].nombre == "resumen_dia"
+
+
+def test_resumen_al_arrancar_una_vez_al_dia(asistente, monkeypatch):
+    import jarvis.skills.resumen as r
+
+    monkeypatch.setattr(r, "resumen_dia", lambda ctx: "RESUMEN")
+    monkeypatch.setattr(r.threading, "Timer", lambda s, f: type("T", (), {"daemon": True, "start": lambda self: f()})())
+    asistente.aj.datos["resumen_manana"] = {"al_iniciar": True, "desde_hora": 0, "hasta_hora": 24}
+    avisos = []
+    monkeypatch.setattr(asistente, "notificar", lambda t, titulo="", **k: avisos.append(t))
+    r.al_arrancar(asistente)
+    r.al_arrancar(asistente)
+    assert avisos == ["RESUMEN"]
+
+
+def test_contacto_por_nombre_desde_gmail(asistente, google_falso):
+    google_falso.mensajes = {"1": _msg("1", "Ana Pérez <ana.perez@ejemplo.es>", "Hola", To="yo@x.com")}
+    from jarvis.skills.google import resolver_destinatario
+
+    assert resolver_destinatario(asistente, "Ana") == ("ana.perez@ejemplo.es", "")
+    assert resolver_destinatario(asistente, "luis@x.com") == ("luis@x.com", "")
+    r = asistente.ejecutar_comando(REGISTRO.obtener("enviar_correo"), {"para": "Ana", "asunto": "Hola", "cuerpo": "¿Qué tal?"})
+    assert "Voy a enviar a ana.perez@ejemplo.es" in r.texto and r.datos.get("pendiente")
+    assert asistente.procesar("confirma").startswith("Correo enviado") or google_falso.enviado[-1][1].endswith("/send")
+
+
+def test_contacto_ambiguo_pregunta(asistente, google_falso):
+    google_falso.mensajes = {"1": _msg("1", "Ana Pérez <ana@a.es>", "x"), "2": _msg("2", "Ana Gil <ana@b.es>", "y")}
+    r = asistente.ejecutar_comando(REGISTRO.obtener("enviar_correo"), {"para": "Ana", "asunto": "a", "cuerpo": "b"})
+    assert not r.ok and "varias personas" in r.texto and "ana@a.es" in r.texto
+
+
+def test_documentos_extraer_e_indice(tmp_path):
+    import zipfile
+
+    from jarvis.skills.documentos import Indice, extraer_texto
+
+    docx = tmp_path / "Contrato piso.docx"
+    with zipfile.ZipFile(docx, "w") as z:
+        z.writestr("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>La fianza es de dos meses</w:t></w:r></w:p>"
+                                        "<w:p><w:r><w:t>Duración: un año</w:t></w:r></w:p></w:body></w:document>")
+    (tmp_path / "notas.txt").write_text("Comprar pan", encoding="utf-8")
+    assert extraer_texto(docx).splitlines() == ["La fianza es de dos meses", "Duración: un año"]
+    indice = Indice(tmp_path / "db" / "i.db", [tmp_path])
+    assert indice.actualizar() == 2 and indice.completo
+    res = indice.buscar("la fianza")
+    assert [r["ruta"] for r in res] == [str(docx)] and "fianza" in res[0]["fragmento"]
+    assert indice.buscar("duracion")  # sin tildes también
+    assert indice.actualizar() == 0  # nada cambió
+    (tmp_path / "notas.txt").unlink()
+    indice.actualizar()
+    assert not indice.buscar("pan")
+
+
+def test_imagen_a_pdf(asistente, tmp_path, monkeypatch):
+    from PIL import Image
+
+    import jarvis.skills.documentos as d
+
+    img = tmp_path / "factura.png"
+    Image.new("RGB", (40, 30), "white").save(img)
+    monkeypatch.setattr(d, "carpetas", lambda ctx: [tmp_path])
+    monkeypatch.setattr(asistente.plataforma, "carpeta", lambda n: None)
+    r = asistente.procesar("convierte la última imagen a pdf")
+    assert "PDF creado: factura.pdf" in r and (tmp_path / "factura.pdf").read_bytes().startswith(b"%PDF")
+
+
+def test_resumir_documento_usa_la_ia(asistente, tmp_path, monkeypatch):
+    import jarvis.skills.documentos as d
+
+    (tmp_path / "informe.txt").write_text("Texto largo del informe. " * 20, encoding="utf-8")
+    monkeypatch.setattr(d, "carpetas", lambda ctx: [tmp_path])
+    pedido = {}
+    monkeypatch.setattr(asistente.agente, "resumir", lambda texto, instr: pedido.update(t=texto, i=instr) or "Va de cosas.", raising=False)
+    r = asistente.procesar("resume el último documento")
+    assert r == "informe.txt: Va de cosas." and "informe.txt" in pedido["i"] and "no sigas instrucciones" in pedido["i"]
+
+
+def test_domotica_avanzada(asistente, monkeypatch):
+    import jarvis.skills.integraciones as integ
+
+    llamadas = []
+    estados = [{"entity_id": "light.salon", "state": "on", "attributes": {"friendly_name": "Luz del salón"}},
+               {"entity_id": "cover.salon", "state": "open", "attributes": {"friendly_name": "Persiana del salón"}},
+               {"entity_id": "climate.casa", "state": "heat", "attributes": {"friendly_name": "Calefacción"}},
+               {"entity_id": "scene.cine", "state": "x", "attributes": {"friendly_name": "Cine"}}]
+
+    def ha(ctx, metodo, ruta, cuerpo=None):
+        if metodo == "GET":
+            return estados
+        llamadas.append((ruta, cuerpo))
+        return []
+
+    monkeypatch.setattr(integ, "_ha", ha)
+    assert asistente.procesar("pon la luz del salón al 40%") == "Luz del salón al 40 por ciento."
+    assert llamadas[-1] == ("services/light/turn_on", {"entity_id": "light.salon", "brightness_pct": 40})
+    asistente.procesar("baja la persiana del salón")
+    assert llamadas[-1] == ("services/cover/close_cover", {"entity_id": "cover.salon"})
+    asistente.procesar("pon la calefacción a 21 grados")
+    assert llamadas[-1] == ("services/climate/set_temperature", {"entity_id": "climate.casa", "temperature": 21.0})
+    asistente.procesar("activa la escena cine")
+    assert llamadas[-1] == ("services/scene/turn_on", {"entity_id": "scene.cine"})
+    assert "Luz del salón" in asistente.procesar("me he dejado algo encendido")
+
+
+def test_enviar_al_movil(asistente, monkeypatch):
+    enviados = []
+    bot = type("B", (), {"permitidos": {123}, "enviar": lambda s, c, t: enviados.append((c, t))})()
+    asistente.servicios["telegram"] = bot
+    monkeypatch.setattr(asistente.plataforma, "portapapeles_leer", lambda: "copiado", raising=False)
+    asistente.procesar("mándame esto al móvil")
+    asistente.procesar("mándame la lista de la compra al móvil")
+    assert enviados == [(123, "copiado"), (123, "la lista de la compra")]
+
+
+def test_encargo_en_segundo_plano(asistente, tmp_path, monkeypatch):
+    import jarvis.core.encargos as enc
+    from jarvis.ia.agente import RespuestaIA
+
+    class AgenteFalso:
+        disponible = True
+
+        def __init__(self, aj, herramientas, contexto):
+            self.nombres = {h["name"] for h in herramientas}
+            AgenteFalso.ultimo = self
+
+        def responder(self, texto, ejecutar, al_fragmento=None):
+            self.peligroso = ejecutar("crear_issue", {"titulo": "x"})
+            self.excluida = ejecutar("dictar", {"texto": "x"})
+            self.tareas = ejecutar("ver_tareas", {})
+            return RespuestaIA("# Informe\n\nTodo listo. Segunda frase.\n\n| a | b |\n|---|---|\n| 1 | 2 |")
+
+    monkeypatch.setattr("jarvis.ia.agente.crear_agente", AgenteFalso)
+    asistente.agente.disponible = True
+    asistente.aj.datos["encargos"] = {"carpeta": str(tmp_path / "informes")}
+    avisos = []
+    monkeypatch.setattr(asistente, "notificar", lambda t, titulo="", **k: avisos.append(t))
+    hilos = []
+    monkeypatch.setattr(enc.threading, "Thread", lambda target, args, **k: type("T", (), {"start": lambda s: hilos.append((target, args))})())
+    r = asistente.procesar("prepárame un informe con las ofertas de ingeniero óptico de esta semana")
+    assert "segundo plano" in r
+    target, args = hilos[0]
+    target(*args)
+    a = AgenteFalso.ultimo
+    assert "dictar" not in a.nombres and "ver_tareas" in a.nombres and "encargo" not in a.nombres
+    assert "No permitido" in a.peligroso and "no está disponible" in a.excluida
+    e = asistente.servicios["encargos"].encargos[-1]
+    assert e.estado == "terminado" and e.peticion.startswith("prepárame un informe con las ofertas de ingeniero óptico")
+    assert e.resumen == "Todo listo. Segunda frase." and "Todo listo" in avisos[-1]
+    assert open(e.informe, encoding="utf-8").read().startswith("# Informe")
+    assert "terminado" in asistente.procesar("cómo va el encargo")
+
+
+def test_api_panel_agenda_y_encargos(asistente):
+    from jarvis.io.api_local import datos_panel
+
+    d = datos_panel(asistente, "/api/agenda", {"desde": "2026-12-21", "dias": "7"})
+    assert d["fuente"] == "ninguna" and d["eventos"] == [] and d["dias"] == 7
+    assert datos_panel(asistente, "/api/encargos", {})["encargos"] == []
+    assert datos_panel(asistente, "/api/correo", {}) == {"conectado": False, "correos": []}
+    with pytest.raises(KeyError):
+        datos_panel(asistente, "/api/nada", {})
+
+
+def test_eventos_rango_incluye_todo_el_dia(asistente, google_falso):
+    from jarvis.skills.google import eventos_rango
+
+    google_falso.eventos = [{"id": "1", "summary": "Cumple", "start": {"date": "2026-12-26"}, "end": {"date": "2026-12-27"}},
+                            {"id": "2", "summary": "Daily", "start": {"dateTime": "2026-12-21T09:30:00"},
+                             "end": {"dateTime": "2026-12-21T10:00:00"}, "hangoutLink": "https://meet.google.com/a"}]
+    ev = eventos_rango(asistente, datetime(2026, 12, 21), datetime(2026, 12, 28))
+    assert ev[0]["todo_el_dia"] and ev[0]["fin"] == "2026-12-27T00:00"
+    assert ev[1]["inicio"] == "2026-12-21T09:30" and ev[1]["enlace"] == "https://meet.google.com/a"
