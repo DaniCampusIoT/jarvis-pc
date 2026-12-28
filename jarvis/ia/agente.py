@@ -209,6 +209,28 @@ class Agente:
         return None
 
     # Modelos locales en la GPU: cargarlos al arrancar y soltarlos mientras juegas.
+    def _herramientas_para(self, texto: str, maximo: int | None = None) -> list[dict]:
+        """Algunas APIs limitan cuántas herramientas se mandan, y los modelos pequeños se lían con muchas:
+        se eligen las más relacionadas con la petición."""
+        lista = self.herramientas
+        maximo = maximo or getattr(self, "max_herramientas", 120)
+        if len(lista) > maximo:
+            from ..core.comandos import REGISTRO, normalizar
+
+            def raices(t: str) -> set[str]:
+                return {w[:5] for w in re.findall(r"[a-z]{4,}", normalizar(t))}
+
+            pedidas = raices(texto)
+
+            def puntos(h: dict) -> int:
+                cmd = REGISTRO.obtener(h["name"])
+                extra = " ".join(list(getattr(cmd, "ejemplos", []) or []) + [p.pattern for p in getattr(cmd, "patrones", []) or []])
+                return len(pedidas & raices(h["name"].replace("_", " ") + " " + h["description"] + " " + extra))
+
+            lista = sorted(lista, key=puntos, reverse=True)[:maximo]
+        return [{"type": "function", "function": {"name": h["name"], "description": h["description"][:1000],
+                                                  "parameters": h["input_schema"]}} for h in lista]
+
     def precargar(self) -> None:
         pass
 
@@ -455,6 +477,35 @@ class AgenteAnthropic(Agente):
 # ─────────────────────────────────────────────────────────────────
 #  Ollama (local)
 # ─────────────────────────────────────────────────────────────────
+_LLAMADA_TEXTO = re.compile(r"(?:<tool_call>)?\s*(\{\s*\"name\"\s*:.*?\})\s*</tool_call>", re.S)
+
+
+def llamadas_en_texto(texto: str) -> list[dict]:
+    """Llamadas a herramientas escritas como texto por modelos locales: <tool_call>{"name": ..., "arguments": ...}
+    o un JSON suelto con name y arguments. Devuelve el mismo formato que ``tool_calls`` de Ollama."""
+    trozos = _LLAMADA_TEXTO.findall(texto)
+    if not trozos:
+        m = re.search(r"\{\s*\"name\"\s*:.*\}", texto, re.S)
+        trozos = [m.group(0)] if m else []
+    salida = []
+    for trozo in trozos:
+        try:
+            datos = json.loads(trozo)
+        except ValueError:
+            continue
+        if isinstance(datos, dict) and isinstance(datos.get("name"), str):
+            args = datos.get("arguments", datos.get("parameters", {}))
+            salida.append({"function": {"name": datos["name"], "arguments": args if isinstance(args, dict) else {}}})
+    return salida
+
+
+def limpiar_respuesta(texto: str) -> str:
+    """Quita restos de llamadas en texto y etiquetas que algunos modelos locales dejan en la respuesta."""
+    texto = _LLAMADA_TEXTO.sub("", texto)
+    texto = re.sub(r"</?tool_call>|<\|im_(start|end)\|>", "", texto)
+    return texto.strip()
+
+
 class AgenteOllama(Agente):
     nombre = "ollama"
 
@@ -565,10 +616,10 @@ class AgenteOllama(Agente):
     def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
         if not self.disponible:
             return super().responder(texto, ejecutar)
-        herramientas = [
-            {"type": "function", "function": {"name": h["name"], "description": h["description"], "parameters": h["input_schema"]}}
-            for h in self.herramientas
-        ]
+        # Un modelo local pequeño se lía con más de cien herramientas: solo las más relacionadas.
+        herramientas = self._herramientas_para(texto, int(self.aj.get("ia.ollama_max_herramientas", 30)))
+        existentes = {h["name"] for h in self.herramientas}
+        avisos_texto = 0
         mensajes: list[dict] = [{"role": "system", "content": self._sistema_estable() + "\n" + self._sistema_dinamico(texto)}]
         for usuario, jarvis in self.historial:
             mensajes += [{"role": "user", "content": usuario}, {"role": "assistant", "content": jarvis}]
@@ -581,8 +632,24 @@ class AgenteOllama(Agente):
                 mensaje = datos.get("message", {})
                 mensajes.append(mensaje)
                 pedidas = mensaje.get("tool_calls") or []
+                contenido = mensaje.get("content") or ""
                 if not pedidas:
-                    final = (mensaje.get("content") or "").strip() or "Hecho."
+                    # A veces el modelo escribe la llamada como texto (<tool_call>{...}</tool_call>) en vez de hacerla.
+                    en_texto = llamadas_en_texto(contenido)
+                    validas = [c for c in en_texto if c["function"]["name"] in existentes]
+                    if validas:
+                        pedidas = validas
+                    elif en_texto or "tool_call>" in contenido:
+                        avisos_texto += 1
+                        if avisos_texto > 1:
+                            logging.warning("Ollama: el modelo local escribe llamadas a herramientas que no existen: %s", contenido[:200])
+                            return RespuestaIA("El modelo local no ha sabido resolverlo.", llamadas, ok=False, fallo_servicio=not llamadas)
+                        nombres = ", ".join(c["function"]["name"] for c in en_texto) or "?"
+                        mensajes.append({"role": "user", "content": f"(Sistema: la herramienta «{nombres}» no existe. Usa solo las "
+                                                                    "herramientas disponibles, o responde directamente en texto, en español.)"})
+                        continue
+                if not pedidas:
+                    final = limpiar_respuesta(contenido) or "Hecho."
                     self._recordar_turno(texto, final)
                     return RespuestaIA(final, llamadas)
                 for llamada in pedidas:
@@ -666,26 +733,6 @@ class AgenteOpenAI(Agente):
         uso = datos.get("usage") or {}
         self._uso(uso.get("prompt_tokens", 0), uso.get("completion_tokens", 0))
         return datos
-
-    def _herramientas_para(self, texto: str) -> list[dict]:
-        """Algunas APIs limitan cuántas herramientas se mandan: se eligen las más relacionadas."""
-        lista = self.herramientas
-        if len(lista) > self.max_herramientas:
-            from ..core.comandos import REGISTRO, normalizar
-
-            def raices(t: str) -> set[str]:
-                return {w[:5] for w in re.findall(r"[a-z]{4,}", normalizar(t))}
-
-            pedidas = raices(texto)
-
-            def puntos(h: dict) -> int:
-                cmd = REGISTRO.obtener(h["name"])
-                extra = " ".join(list(getattr(cmd, "ejemplos", []) or []) + [p.pattern for p in getattr(cmd, "patrones", []) or []])
-                return len(pedidas & raices(h["name"].replace("_", " ") + " " + h["description"] + " " + extra))
-
-            lista = sorted(lista, key=puntos, reverse=True)[: self.max_herramientas]
-        return [{"type": "function", "function": {"name": h["name"], "description": h["description"][:1000],
-                                                  "parameters": h["input_schema"]}} for h in lista]
 
     @staticmethod
     def _error(error: Exception) -> tuple[str, bool]:

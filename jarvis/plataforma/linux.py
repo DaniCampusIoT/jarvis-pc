@@ -99,6 +99,13 @@ class PlataformaLinux(Plataforma):
     def abrir(self, objetivo) -> None:
         lanzar(["xdg-open", str(objetivo)])
 
+    def abrir_url(self, url: str) -> None:
+        # Con xdg-open y la salida silenciada, los avisos del navegador (snap, Gtk...) no ensucian la consola.
+        if existe("xdg-open"):
+            lanzar(["xdg-open", url])
+        else:
+            super().abrir_url(url)
+
     def descubrir_apps(self) -> dict[str, str]:
         """Lee los lanzadores .desktop (incluye Flatpak y Snap)."""
         apps: dict[str, str] = {}

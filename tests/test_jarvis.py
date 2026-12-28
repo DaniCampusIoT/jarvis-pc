@@ -1608,7 +1608,9 @@ def test_avatar_estado_y_ordenes(asistente, monkeypatch):
     assert estado_visual(asistente) == "hablando"
     Tts.hablando.clear()
     asistente.ultima_respuesta = "Son las diez."
-    assert estado_burbuja(asistente)["respuesta"] == "Son las diez." and estado_burbuja(asistente)["estado"] == "espera"
+    assert estado_burbuja(asistente)["respuesta"] == "" and estado_burbuja(asistente)["estado"] == "espera"
+    asistente.aj.datos.setdefault("avatar", {})["mostrar_respuestas"] = True
+    assert estado_burbuja(asistente)["respuesta"] == "Son las diez."
 
     class Proceso:
         vivo = True
@@ -1646,3 +1648,24 @@ def test_avatar_se_dibuja(tmp_path):
     for estado in ("espera", "escuchando", "pensando", "hablando", "silencio"):
         im = Image.open(tmp_path / f"{estado}.png").convert("RGBA")
         assert im.size == (330, 170) and im.getbbox() is not None  # dibuja algo (fondo transparente)
+
+
+def test_calculadora(asistente):
+    assert asistente.procesar("calcúlame la raíz cuadrada de 56", hablar=False) == "7,48331."
+    assert asistente.procesar("cuánto es el 15% de 80", hablar=False) == "12."
+    assert asistente.procesar("cuánto son 3 más 4 por 2", hablar=False) == "11."
+    assert asistente.procesar("calcula (3+4)*2", hablar=False) == "14."
+    assert asistente.procesar("cuánto es 2 elevado a 10", hablar=False) == "1.024."
+    assert asistente.procesar("cuánto es 100 entre 7", hablar=False) == "14,2857."
+    assert "No sé" in asistente.procesar("calcula 5 entre 0", hablar=False)
+
+
+def test_ollama_llamada_escrita_como_texto():
+    from jarvis.ia.agente import limpiar_respuesta, llamadas_en_texto
+
+    t = 'iNdExminated\n{"name": "calcular_raiz_cuadrada", "arguments": {"numero": 56}}\n</tool_call>'
+    assert llamadas_en_texto(t) == [{"function": {"name": "calcular_raiz_cuadrada", "arguments": {"numero": 56}}}]
+    t2 = '<tool_call>\n{"name": "calcular", "arguments": {"expresion": "sqrt(56)"}}\n</tool_call>'
+    assert llamadas_en_texto(t2)[0]["function"]["name"] == "calcular"
+    assert limpiar_respuesta("Hola" + t2) == "Hola"
+    assert llamadas_en_texto("Son las diez.") == []
