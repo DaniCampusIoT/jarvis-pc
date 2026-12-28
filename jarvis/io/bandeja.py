@@ -83,6 +83,7 @@ class Bandeja:
                              checked=lambda _: bool(a.servicios.get("tts") and a.servicios["tts"].silenciada)),
             pystray.MenuItem("Modo", pystray.Menu(*(modo(n) for n in ("normal", "no_molestar", "reunion", "juego")))),
             pystray.MenuItem("Abrir panel", lambda: a.procesar("abre el panel", "bandeja")),
+            pystray.MenuItem("Buscar actualizaciones de Jarvis", lambda: a.procesar("actualízate", "bandeja")),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Salir", lambda: a.salir.set()),
         )

@@ -303,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         "escribir": lambda: teclado.pedir_texto(recibir),
         "silenciar": silenciar,
         "panel": lambda: asistente.procesar("abre el panel", "avatar", hablar=False),
+        "actualizar": lambda: asistente.procesar("actualízate", "avatar"),
     }
     asistente.servicios["acciones"] = acciones
     teclado.iniciar_atajos(ajustes, acciones)
@@ -376,6 +377,10 @@ def main(argv: list[str] | None = None) -> int:
         logging.info("Jarvis finalizado.")
         logging.shutdown()
         sys.stdout.flush()
+        if asistente.reiniciar:
+            from .core.autoactualizar import reiniciar_proceso
+
+            reiniciar_proceso()
         # Algunas librerías (bandeja, audio) dejan hilos vivos que impedirían
         # cerrar el proceso y dejarían ocupado el puerto de la API.
         os._exit(0)

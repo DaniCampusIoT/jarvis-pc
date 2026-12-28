@@ -1669,3 +1669,73 @@ def test_ollama_llamada_escrita_como_texto():
     assert llamadas_en_texto(t2)[0]["function"]["name"] == "calcular"
     assert limpiar_respuesta("Hola" + t2) == "Hola"
     assert llamadas_en_texto("Son las diez.") == []
+
+
+def test_autoactualizacion_con_git(tmp_path):
+    import subprocess as sp
+
+    from jarvis.core.autoactualizar import Autoactualizador
+
+    def git(*a, cwd):
+        sp.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, check=True, capture_output=True)
+
+    origen, autor, copia = tmp_path / "origen.git", tmp_path / "autor", tmp_path / "copia"
+    git("init", "--bare", "-b", "main", str(origen), cwd=tmp_path)
+    git("clone", str(origen), str(autor), cwd=tmp_path)
+    (autor / "a.txt").write_text("1")
+    git("add", ".", cwd=autor)
+    git("commit", "-m", "inicio", cwd=autor)
+    git("push", "-q", "origin", "HEAD:main", cwd=autor)
+    git("clone", "-q", str(origen), str(copia), cwd=tmp_path)
+
+    auto = Autoactualizador(copia)
+    assert auto.disponible() and auto.comprobar()["hay"] is False
+    assert auto.actualizar() == {"ok": True, "texto": "Ya tengo la última versión.", "reiniciar": False}
+
+    (autor / "a.txt").write_text("2")
+    git("commit", "-qam", "Avatar más bonito", cwd=autor)
+    git("push", "-q", "origin", "HEAD:main", cwd=autor)
+    info = auto.comprobar()
+    assert info["hay"] and info["cambios"] == ["Avatar más bonito"]
+    res = auto.actualizar()
+    assert res["ok"] and res["reiniciar"] and "1 cambio." in res["texto"]
+    assert (copia / "a.txt").read_text() == "2"
+
+    # Cambios propios en el código: no se fuerza nada
+    (autor / "a.txt").write_text("3")
+    git("commit", "-qam", "otro", cwd=autor)
+    git("push", "-q", "origin", "HEAD:main", cwd=autor)
+    (copia / "a.txt").write_text("mío")
+    res = auto.actualizar()
+    assert not res["ok"] and "cambios propios" in res["texto"] and (copia / "a.txt").read_text() == "mío"
+    assert Autoactualizador(tmp_path).disponible() is False
+
+
+def test_orden_actualizate(asistente, monkeypatch):
+    from jarvis.core import autoactualizar
+
+    lanzados = []
+    monkeypatch.setattr(autoactualizar.Autoactualizador, "disponible", lambda self: True)
+    monkeypatch.setattr(autoactualizar, "lanzar", lambda ctx, **k: lanzados.append(ctx) or True)
+    assert "Busco actualizaciones" in asistente.procesar("actualízate", hablar=False)
+    assert "Busco actualizaciones" in asistente.procesar("busca actualizaciones de jarvis", hablar=False)
+    assert len(lanzados) == 2
+    assert "actualizar_jarvis" not in [c["name"] for c in asistente.agente.herramientas] if hasattr(asistente.agente, "herramientas") else True
+
+
+def test_lanzar_autoactualizacion_reinicia(asistente, monkeypatch):
+    import time
+
+    from jarvis.core import autoactualizar
+
+    monkeypatch.setattr(autoactualizar.Autoactualizador, "actualizar",
+                        lambda self: {"ok": True, "texto": "Actualizado con 2 cambios.", "reiniciar": True})
+    monkeypatch.setattr(autoactualizar.threading, "Timer", lambda s, f: type("T", (), {"start": lambda self: f()})())
+    avisos = []
+    monkeypatch.setattr(asistente, "notificar", lambda t, titulo="", **k: avisos.append(t))
+    assert autoactualizar.lanzar(asistente)
+    for _ in range(50):
+        if asistente.salir.is_set():
+            break
+        time.sleep(0.02)
+    assert avisos == ["Actualizado con 2 cambios."] and asistente.reiniciar and asistente.salir.is_set()

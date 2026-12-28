@@ -68,6 +68,7 @@ class Asistente:
         self.origen_actual = "consola"
         self.orden_anterior: dict | None = None  # {"texto", "via"} de la última orden atendida
         self.salir = threading.Event()
+        self.reiniciar = False  # al salir, arrancar de nuevo (tras actualizarse)
         self.servicios: dict[str, Any] = {}  # temporizadores, scheduler, voz...
         self.hablante: str | None = None  # quién dio la última orden por voz, si se reconoce
         self.al_responder: list[Callable[[str], None]] = []

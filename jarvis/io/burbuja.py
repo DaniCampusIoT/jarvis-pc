@@ -387,7 +387,8 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
                 return
             menu = QMenu(self)
             for texto, accion in (("Hablar", "escuchar"), ("Escribir una orden", "escribir"),
-                                  ("Silenciar voz", "silenciar"), ("Abrir panel", "panel")):
+                                  ("Silenciar voz", "silenciar"), ("Abrir panel", "panel"),
+                                  ("Buscar actualizaciones", "actualizar")):
                 a = QAction(texto, menu)
                 a.triggered.connect(lambda _=False, n=accion: enlace and enlace.accion(n))
                 menu.addAction(a)
