@@ -155,6 +155,11 @@ def accion_app(ctx, accion: str, app: str = ""):
     categoria="multimedia", ejemplos=["¿qué suena?"], prioridad=66,
 )
 def que_suena(ctx):
+    from .spotify import ahora_suena_texto
+
+    texto = ahora_suena_texto(ctx)
+    if texto:
+        return texto
     ahora = ctx.plataforma.que_suena()
     if ahora is None:
         return "No puedo saber qué suena en este equipo (en Linux instala playerctl)."

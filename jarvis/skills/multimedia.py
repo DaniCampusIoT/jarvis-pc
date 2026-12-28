@@ -27,16 +27,34 @@ def control_multimedia(ctx, accion: str):
     return {"play_pause": "Hecho.", "siguiente": "Siguiente.", "anterior": "Anterior."}[accion]
 
 
-def _spotify(ctx):
+ALCANCE = ("user-read-playback-state user-modify-playback-state user-read-currently-playing user-library-read "
+           "user-library-modify playlist-read-private playlist-modify-private playlist-modify-public user-top-read "
+           "user-read-recently-played user-follow-modify")
+
+
+def configurado() -> bool:
     valores = [os.getenv(v, "") for v in ("SPOTIPY_CLIENT_ID", "SPOTIPY_CLIENT_SECRET", "SPOTIPY_REDIRECT_URI")]
-    if not all(valores) or any(re.search(r"pega_|_aqui|^tu_|xxxx", v, re.I) for v in valores):
+    return all(valores) and not any(re.search(r"pega_|_aqui|^tu_|xxxx", v, re.I) for v in valores)
+
+
+def _alcance_ok(cache) -> bool:
+    import json
+
+    try:
+        return set(ALCANCE.split()) <= set(json.loads(cache.read_text()).get("scope", "").split())
+    except (OSError, ValueError):
+        return False
+
+
+def _spotify(ctx):
+    if not configurado():
         raise RuntimeError("Faltan las credenciales de Spotify en el archivo .env.")
     import spotipy
     from spotipy.oauth2 import SpotifyOAuth
 
     cache = ctx.aj.ruta("datos") / ".spotify_cache"
-    auth = SpotifyOAuth(scope="user-read-playback-state user-modify-playback-state", cache_path=str(cache), open_browser=True)
-    if not cache.exists():
+    auth = SpotifyOAuth(scope=ALCANCE, cache_path=str(cache), open_browser=True)
+    if not cache.exists() or not _alcance_ok(cache):  # sin autorizar, o autorizado con menos permisos
         # La primera autorización espera al navegador: nunca en el hilo que atiende (Telegram, voz) para no bloquearlo.
         import threading
 
@@ -112,6 +130,12 @@ def spotify(ctx, consulta: str, tipo: str = ""):
             item, tipo = _artista_o_lista(sp, consulta, mercado)
         else:
             res = sp.search(q=consulta, type=tipo, limit=5, market=mercado)
+            if tipo == "playlist":
+                from .spotify import mi_lista_parecida
+
+                propia = mi_lista_parecida(sp, consulta)
+                if propia:
+                    res = {"playlists": {"items": [propia]}}
             item = next((i for i in res.get(f"{tipo}s", {}).get("items", []) if i), None)
         if item is None:
             return f"No he encontrado {consulta} en Spotify."
