@@ -10,6 +10,7 @@ from . import (  # noqa: F401
     apps,
     avanzado,
     basico,
+    calculo,
     documentos,
     encargos,
     escritorio,

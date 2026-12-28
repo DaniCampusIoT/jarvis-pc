@@ -163,7 +163,7 @@ videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus inform
 Una burbuja de cristal con una mascota que te dice de un vistazo qué hace Jarvis: el halo es azul
 en espera, verde cuando te escucha, naranja mientras piensa, violeta cuando habla y gris en
 silencio, y la mascota lo acompaña (orejas atentas, puntitos de pensar, boca que se mueve, zzz).
-Lo que responde aparece un momento en un globo. Clic para hablar, arrástrala para moverla (recuerda
+Con `avatar.mostrar_respuestas: true` también enseña en un globo lo que responde. Clic para hablar, arrástrala para moverla (recuerda
 dónde la dejaste), doble clic abre el panel y con el botón derecho tienes el menú.
 "Muestra el avatar" / "oculta el avatar". Necesita PySide6 (`.venv/bin/pip install PySide6-Essentials`);
 tamaño con `avatar.tamano`.

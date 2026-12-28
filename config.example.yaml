@@ -83,6 +83,7 @@ bandeja:
 avatar:                        # burbuja flotante con la mascota (pip install PySide6-Essentials)
   activado: true
   tamano: 1.0                  # 1.5 = más grande
+  mostrar_respuestas: false    # true = enseña en un globo lo que responde
 
 integraciones:
   # Enlaces iCal "secretos" (Google Calendar → Configuración → Dirección secreta en formato iCal)

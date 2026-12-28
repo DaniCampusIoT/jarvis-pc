@@ -57,7 +57,10 @@ def estado_burbuja(asistente) -> dict:
     """Lo mínimo para la burbuja flotante: qué hace Jarvis y lo último que dijo."""
     from .bandeja import estado_visual
 
-    return {"estado": estado_visual(asistente), "respuesta": (getattr(asistente, "ultima_respuesta", "") or "")[:400],
+    respuesta = ""
+    if asistente.aj.get("avatar.mostrar_respuestas", False):
+        respuesta = (getattr(asistente, "ultima_respuesta", "") or "")[:400]
+    return {"estado": estado_visual(asistente), "respuesta": respuesta,
             "situacion": asistente.situacion, "perfil": asistente.perfil}
 
 
