@@ -1955,3 +1955,25 @@ def test_colocar_ventanas(asistente, monkeypatch, tmp_path):
     assert "2 ventanas colocadas" in asistente.procesar("pon la disposición trabajo", hablar=False)
     assert movidas["0x1"] == (5, 6, 700, 500)
     assert "trabajo" in asistente.procesar("qué disposiciones tienes", hablar=False)
+
+
+def test_wayland_gnome_ventanas_e_inactividad(monkeypatch):
+    from jarvis.plataforma.linux import PlataformaLinux as Linux
+
+    p = Linux.__new__(Linux)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    llamadas = []
+
+    def gdbus(destino, objeto, metodo, *args):
+        llamadas.append((metodo.rsplit(".", 1)[-1], args))
+        return {"GetIdletime": "(uint64 754000,)",
+                "List": """('[{"wm_class":"firefox","id":42,"in_current_workspace":true}]',)""",
+                "Details": """('{"title":"Inicio — Mozilla Firefox","x":10,"y":20,"width":800,"height":600}',)""",
+                "GetActive": "(false,)"}.get(metodo.rsplit(".", 1)[-1], "()")
+
+    monkeypatch.setattr(p, "_gdbus", gdbus)
+    assert p.segundos_inactivo() == 754 and p.pantalla_bloqueada() is False
+    assert p.listar_ventanas() == [{"id": "wc:42", "clase": "firefox", "titulo": "Inicio — Mozilla Firefox",
+                                    "x": 10, "y": 20, "w": 800, "h": 600}]
+    p.mover_ventana("wc:42", 0, 0, 960, 1050)
+    assert ("MoveResize", ("42", "0", "0", "960", "1050")) in llamadas
