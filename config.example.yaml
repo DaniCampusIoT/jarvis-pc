@@ -101,6 +101,7 @@ integraciones:
     chats_permitidos: []       # escribe al bot y te dirá tu chat_id
     reenviar_avisos: true      # true | false | ausente (solo cuando no estás delante del PC)
     # carpeta_fotos: ~/Imágenes/Jarvis   # dónde guarda las fotos que le mandas («guárdala»)
+    # carpeta_documentos: ~/Descargas/Jarvis   # dónde guarda los documentos que le mandas
 
 # Perfiles: cada uno sobrescribe lo que quieras y tiene datos y rutinas propias
 # (rutinas.trabajo.yaml). Cambia con "cambia al perfil trabajo" o --perfil trabajo.

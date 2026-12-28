@@ -2120,3 +2120,53 @@ def test_spotify_a_fondo(asistente, monkeypatch):
     SP.llamadas.clear()
     monkeypatch.setattr(mm, "_spotify", lambda ctx: (_ for _ in ()).throw(RuntimeError("autorizacion pendiente")))
     assert "autorices" in p("me gusta esta canción")
+
+
+def test_menu_telegram_sin_ia_y_botones(asistente, monkeypatch, tmp_path):
+    import json
+
+    from jarvis.core.comandos import REGISTRO
+    from jarvis.io.telegram import BotTelegram
+    from jarvis.io.telegram_menu import MENUS, ORDENES
+
+    # todo botón de orden lleva a una regla: el menú no gasta IA
+    sin_regla = [f for f in ORDENES.values() if REGISTRO.emparejar(f.lstrip("!")) is None]
+    assert sin_regla == []
+    claves = {c.split(":", 1)[1] for _, filas in MENUS.values() for fila in filas for _, c in fila if c.startswith("o:")}
+    assert claves <= set(ORDENES) and all(len(c.encode()) <= 64 for _, filas in MENUS.values() for f in filas for _, c in f)
+
+    bot = BotTelegram(asistente.aj, lambda t, o: asistente.procesar(t, o, hablar=False))
+    bot.permitidos, bot.asistente = {7}, asistente
+    api, fotos, textos = [], [], []
+    monkeypatch.setattr(bot, "_api", lambda metodo, espera=40, **k: api.append((metodo, k)) or {"ok": True})
+    monkeypatch.setattr(bot, "enviar_foto", lambda chat, ruta, t="": fotos.append(ruta))
+    monkeypatch.setattr(bot, "enviar", lambda chat, t: textos.append(t))
+    monkeypatch.setattr(asistente.plataforma, "apagar", lambda *a, **k: textos.append("APAGADO"), raising=False)
+
+    bot.atender({"chat": {"id": 7}, "text": "/menu"})
+    teclado = json.loads(api[-1][1]["reply_markup"])["inline_keyboard"]
+    assert api[-1][0] == "sendMessage" and teclado[0][0]["callback_data"] == "m:pc"
+
+    pulsa = lambda datos: bot.menu.pulsado({"id": "q", "data": datos, "message": {"chat": {"id": 7}, "message_id": 5}})  # noqa: E731
+    pulsa("m:musica")
+    assert api[-1][0] == "editMessageText" and "Música" in api[-1][1]["text"]
+    pulsa("o:tareas")
+    assert api[-1][0] == "editMessageText" and api[-1][1]["text"].startswith("💬")
+    pulsa("o:apagar")
+    assert "¿Seguro?" in api[-1][1]["text"] and "APAGADO" not in textos
+    pulsa("g:cpu")
+    pulsa("g:disco")
+    assert len(fotos) == 2 and all(f.suffix == ".png" and f.stat().st_size > 1000 for f in fotos)
+
+    destino = tmp_path / "docs"
+    asistente.aj.datos.setdefault("integraciones", {}).setdefault("telegram", {})["carpeta_documentos"] = str(destino)
+    monkeypatch.setattr(bot, "descargar", lambda fid, d: (d.parent.mkdir(parents=True, exist_ok=True), d.write_text("hola"), d)[2])
+    bot.atender({"chat": {"id": 7}, "document": {"file_id": "x", "file_name": "factura.pdf", "mime_type": "application/pdf"}})
+    assert (destino / "factura.pdf").exists() and "factura.pdf" in api[-1][1]["text"]
+    pulsa("d:preguntar")
+    llamado = {}
+    monkeypatch.setattr(asistente, "ejecutar_comando", lambda cmd, args: llamado.update(args) or type("R", (), {"texto": "Debes 12 €."})())
+    bot.atender({"chat": {"id": 7}, "text": "¿cuánto debo?"})
+    assert llamado == {"nombre": str(destino / "factura.pdf"), "pregunta": "¿cuánto debo?"} and textos[-1] == "Debes 12 €."
+    pulsa("d:borrar")
+    assert not (destino / "factura.pdf").exists()
