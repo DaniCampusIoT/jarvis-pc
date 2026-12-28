@@ -39,6 +39,7 @@ class Enlace:
         self.base = f"http://127.0.0.1:{puerto}"
         self.datos = datos
         self.estado, self.respuesta, self.conectado = "espera", "", False
+        self.avisos: list[str] = []
         self._token = ""
 
     def _token_actual(self) -> str:
@@ -61,11 +62,19 @@ class Enlace:
             try:
                 d = self._pedir("/api/burbuja")
                 self.estado, self.respuesta, self.conectado = d.get("estado", "espera"), d.get("respuesta", ""), True
+                self.avisos = d.get("avisos") or []
             except Exception:
                 self.conectado, self._token = False, ""  # Jarvis cerrado o token nuevo: se reintenta
 
     def accion(self, nombre: str) -> None:
         threading.Thread(target=lambda: self._pedir_seguro("/api/burbuja/accion", {"accion": nombre}), daemon=True).start()
+
+    def archivo(self, ruta: str, accion: str, pregunta: str = "") -> None:
+        cuerpo = {"ruta": ruta, "accion": accion, "pregunta": pregunta}
+        threading.Thread(target=lambda: self._pedir_seguro("/api/burbuja/archivo", cuerpo), daemon=True).start()
+
+    def vistos(self) -> None:
+        threading.Thread(target=lambda: self._pedir_seguro("/api/burbuja/vistos", {}), daemon=True).start()
 
     def _pedir_seguro(self, ruta: str, cuerpo: dict) -> None:
         try:
@@ -90,6 +99,8 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
         def __init__(self):
             super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
             self.setAttribute(Qt.WA_TranslucentBackground)
+            self.setAcceptDrops(True)
+            self.avisos: list[str] = []
             self.setWindowTitle("Jarvis")
             self.escala = escala
             self.resize(int(330 * escala), int(170 * escala))
@@ -120,13 +131,16 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
                     self.mostrar_globo(respuesta, min(12.0, 4 + len(respuesta) / 25))
 
         def mostrar_globo(self, texto: str, segundos: float) -> None:
-            texto = " ".join(texto.split())
-            self.globo = texto if len(texto) <= 140 else texto[:137].rsplit(" ", 1)[0] + "…"
+            texto = "\n".join(" ".join(linea.split()) for linea in texto.splitlines() if linea.strip())
+            if "\n" not in texto:
+                texto = texto if len(texto) <= 140 else texto[:137].rsplit(" ", 1)[0] + "…"
+            self.globo = texto
             self.globo_hasta = time.monotonic() + segundos
 
         def _tic(self) -> None:
             if enlace is not None:
                 self.fijar(enlace.estado if enlace.conectado else "silencio", enlace.respuesta if enlace.conectado else "")
+                self.avisos = enlace.avisos if enlace.conectado else []
             for k in self.mezcla:
                 destino = 1.0 if k == self.estado else 0.0
                 self.mezcla[k] += (destino - self.mezcla[k]) * 0.15
@@ -157,6 +171,8 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
             self._mascota(p, cx, cy + 6, c, t)
             p.restore()
             self._cristal_brillo(p, cx, cy, r)
+            if self.avisos:
+                self._insignia(p, cx + r * 0.72, cy - r * 0.72, len(self.avisos))
             if self.globo and time.monotonic() < self.globo_hasta:
                 self._dibujar_globo(p, cx - r - 6, cy - r + 6)
             p.end()
@@ -327,13 +343,25 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
                     p.setPen(color(c, int(230 * (1 - fase)), 60))
                     p.drawText(QPointF(cx + 22 + fase * 10, cy - 30 - fase * 14), "z")
 
+        def _insignia(self, p, x, y, n):
+            """Circulito con el número de avisos pendientes."""
+            p.setPen(QPen(QColor(255, 255, 255, 230), 2))
+            p.setBrush(QColor(220, 38, 38))
+            p.drawEllipse(QPointF(x, y), 11, 11)
+            f = QFont()
+            f.setPixelSize(12)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(255, 255, 255))
+            p.drawText(QRectF(x - 11, y - 11, 22, 22), int(Qt.AlignCenter.value), str(n) if n < 10 else "9+")
+
         def _dibujar_globo(self, p, derecha, arriba):
             f = QFont()
             f.setPixelSize(13)
             p.setFont(f)
             ancho_max = 175
             caja = QFontMetricsF(f).boundingRect(QRectF(0, 0, ancho_max, 400), int(Qt.TextWordWrap.value), self.globo)
-            w, h = caja.width() + 22, min(caja.height(), 120) + 16
+            w, h = caja.width() + 22, min(caja.height(), 150) + 16
             rect = QRectF(derecha - w, max(4, arriba), w, h)
             falta = max(0.0, min(1.0, (self.globo_hasta - time.monotonic()) / 0.4))  # se desvanece al final
             camino = QPainterPath()
@@ -386,7 +414,7 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
             if not self._en_burbuja(ev.pos()):
                 return
             menu = QMenu(self)
-            for texto, accion in (("Hablar", "escuchar"), ("Escribir una orden", "escribir"),
+            for texto, accion in (("Hablar", "escuchar"), ("Escribir una orden", "escribir"), ("Dictar", "dictar"),
                                   ("Silenciar voz", "silenciar"), ("Abrir panel", "panel"),
                                   ("Buscar actualizaciones", "actualizar")):
                 a = QAction(texto, menu)
@@ -402,8 +430,45 @@ def crear_ventana(enlace: Enlace | None, escala: float = 1.0, ruta_posicion: Pat
             self.mostrar_globo(f"Jarvis · {self.estado}", 2.0)
 
         def enterEvent(self, ev):
-            if not (self.globo and time.monotonic() < self.globo_hasta):
+            if self.avisos:  # al pasar el ratón: lo pendiente; las notificaciones se dan por vistas
+                self.mostrar_globo("\n".join(self.avisos), 6.0)
+                if enlace is not None:
+                    enlace.vistos()
+            elif not (self.globo and time.monotonic() < self.globo_hasta):
                 self.mostrar_globo_por_raton()
+
+        # ── soltar archivos ───────────────────────────────────────
+        def dragEnterEvent(self, ev):
+            if ev.mimeData().hasUrls() and any(u.isLocalFile() for u in ev.mimeData().urls()):
+                ev.acceptProposedAction()
+                self.mostrar_globo("Suéltalo y te digo qué puedo hacer", 3.0)
+
+        def dropEvent(self, ev):
+            rutas = [u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile()]
+            if not rutas or enlace is None:
+                return
+            ev.acceptProposedAction()
+            ruta = rutas[0]
+            imagen = Path(ruta).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+            opciones = ([("Describir", "describir"), ("Copiar el texto de la imagen", "texto"), ("Preguntar algo…", "preguntar")]
+                        if imagen else [("Resumir", "resumir"), ("Traducir (y copiar)", "traducir"), ("Preguntar algo…", "preguntar")])
+            menu = QMenu(self)
+            for texto, accion in opciones + [("Mandar al móvil", "movil"), ("Abrir", "abrir")]:
+                a = QAction(texto, menu)
+                a.triggered.connect(lambda _=False, n=accion: self._usar_archivo(ruta, n))
+                menu.addAction(a)
+            menu.exec(self.mapToGlobal(ev.position().toPoint()))
+
+        def _usar_archivo(self, ruta, accion):
+            pregunta = ""
+            if accion == "preguntar":
+                from PySide6.QtWidgets import QInputDialog
+
+                pregunta, ok = QInputDialog.getText(self, "Jarvis", f"¿Qué quieres saber de {Path(ruta).name}?")
+                if not ok or not pregunta.strip():
+                    return
+            enlace.archivo(ruta, accion, pregunta)
+            self.mostrar_globo(f"{Path(ruta).name}: un momento…", 3.0)
 
         # ── posición ──────────────────────────────────────────────
         def _restaurar_posicion(self):

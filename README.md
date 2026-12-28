@@ -158,6 +158,22 @@ aprendidos, historial y un editor de `rutinas.yaml`. Con Google conectado tiene 
 **Correo** (bandeja, lector, archivar, destacar y responder) y **Agenda** (vista semanal con las
 videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus informes.
 
+### Dictado, portapapeles, foco y avisos
+
+- **Dictado**: «dicta» y lo que digas se escribe donde esté el cursor, en cualquier programa. Entiende «punto y aparte»,
+  «nueva línea» y «borra eso»; termina con «fin del dictado» (o solo, tras 3 minutos en silencio).
+- **Portapapeles**: «¿qué he copiado?», «pega lo que copié antes», «pega el 3», y «traduce / resume / corrige / mejora /
+  explica lo que he copiado» (lo que cambia te lo deja copiado). El historial solo vive en memoria.
+- **Modo foco**: «concéntrame 50 minutos» (o «modo foco una hora con música»). Activa no molestar, te avisa si abres
+  YouTube, redes… (`foco.distracciones`, `foco.cerrar_pestanas`) y al terminar dice cuánto has aguantado; estadísticas en
+  el panel. «¿Cuánto me queda de foco?», «termina el foco».
+- **Avísame cuando…**: termine la descarga, la compilación, la actualización o un programa; la GPU o el procesador bajen o
+  suban de una temperatura o uso; la batería llegue a un porcentaje; vuelva o se caiga internet. «¿Qué estás vigilando?»,
+  «cancela el aviso de la descarga».
+- **Burbuja**: suelta un archivo encima para resumirlo, traducirlo, preguntarle algo, describir una imagen o copiar su texto,
+  mandarlo al móvil o abrirlo. Un número rojo indica avisos pendientes (temporizadores, recordatorios de la próxima hora,
+  foco, vigilancias, notificaciones y correos sin leer); pasa el ratón por encima para verlos.
+
 ### Actualizar Jarvis
 
 "Actualízate" (o "busca actualizaciones de Jarvis"), o en el menú de la burbuja o del icono de la

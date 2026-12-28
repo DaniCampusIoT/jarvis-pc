@@ -216,6 +216,10 @@ class Plataforma:
         for o in reversed(objetos):
             k.release(o)
 
+    def titulo_ventana_activa(self) -> str:
+        """Título de la ventana que tiene el foco ('' si no se puede saber)."""
+        return ""
+
     def enfocar_app(self, nombre: str) -> bool:
         """Trae al frente una ventana cuyo programa o título contenga ``nombre``. False si no se puede."""
         return False

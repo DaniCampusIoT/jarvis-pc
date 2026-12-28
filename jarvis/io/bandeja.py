@@ -79,6 +79,7 @@ class Bandeja:
         menu = pystray.Menu(
             pystray.MenuItem("Hablar", lambda: self.acciones["escuchar"](), default=True),
             pystray.MenuItem("Escribir una orden", lambda: self.acciones["escribir"]()),
+            pystray.MenuItem("Dictar en la ventana activa", lambda: a.procesar("dicta", "bandeja")),
             pystray.MenuItem("Silenciar voz", lambda: self.acciones["silenciar"](),
                              checked=lambda _: bool(a.servicios.get("tts") and a.servicios["tts"].silenciada)),
             pystray.MenuItem("Modo", pystray.Menu(*(modo(n) for n in ("normal", "no_molestar", "reunion", "juego")))),

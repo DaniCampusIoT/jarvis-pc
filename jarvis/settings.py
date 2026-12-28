@@ -164,6 +164,12 @@ DEFAULTS: dict[str, Any] = {
     },
     "bandeja": {"activada": True},
     # Avatar flotante: burbuja con una mascota que muestra qué hace Jarvis (necesita PySide6).
+    # Historial del portapapeles (solo en memoria): «pega lo que copié antes», «traduce lo copiado».
+    "portapapeles": {"historial": True},
+    # Dictado: «dicta» … «fin del dictado». Se termina solo tras unos minutos en silencio.
+    "dictado": {"minutos_silencio": 3, "max_segundos_frase": 30},
+    # Modo foco: «concéntrame 50 minutos». distracciones: textos del título de ventana que cuentan como distracción.
+    "foco": {"minutos": 50, "cerrar_pestanas": False, "musica": "pon música para concentrarse", "distracciones": []},
     "avatar": {"activado": True, "tamano": 1.0, "mostrar_respuestas": False},
     "panel": {"activado": True},
     "integraciones": {

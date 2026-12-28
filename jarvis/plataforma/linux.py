@@ -99,6 +99,19 @@ class PlataformaLinux(Plataforma):
     def abrir(self, objetivo) -> None:
         lanzar(["xdg-open", str(objetivo)])
 
+    def titulo_ventana_activa(self) -> str:
+        # X11 (o XWayland). En Wayland puro no hay forma estándar de saberlo.
+        try:
+            if existe("xdotool"):
+                return ejecutar(["xdotool", "getactivewindow", "getwindowname"], comprobar=False, timeout=2).stdout.strip()
+            if existe("xprop"):
+                ventana = ejecutar(["xprop", "-root", "_NET_ACTIVE_WINDOW"], comprobar=False, timeout=2).stdout.split()[-1]
+                salida = ejecutar(["xprop", "-id", ventana, "_NET_WM_NAME"], comprobar=False, timeout=2).stdout
+                return salida.split("=", 1)[1].strip().strip('"') if "=" in salida else ""
+        except Exception:
+            pass
+        return ""
+
     def abrir_url(self, url: str) -> None:
         # Con xdg-open y la salida silenciada, los avisos del navegador (snap, Gtk...) no ensucian la consola.
         if existe("xdg-open"):

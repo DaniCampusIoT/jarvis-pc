@@ -236,6 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     if ajustes.get("eventos.activados", True):
         monitor.iniciar()
     vigilante.iniciar()  # no hace nada hasta que conectes Google
+    if ajustes.get("portapapeles.historial", True):
+        from .core.portapapeles import HistorialPortapapeles
+
+        asistente.servicios["portapapeles"] = HistorialPortapapeles(asistente.plataforma)
+        asistente.servicios["portapapeles"].iniciar()
     from .skills.resumen import al_arrancar
 
     al_arrancar(asistente)
@@ -304,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
         "silenciar": silenciar,
         "panel": lambda: asistente.procesar("abre el panel", "avatar", hablar=False),
         "actualizar": lambda: asistente.procesar("actualízate", "avatar"),
+        "dictar": lambda: asistente.procesar("dicta", "avatar"),
+        "fin_dictado": lambda: asistente.procesar("fin del dictado", "avatar"),
     }
     asistente.servicios["acciones"] = acciones
     teclado.iniciar_atajos(ajustes, acciones)

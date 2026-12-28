@@ -340,7 +340,8 @@ details.pasos ol { margin: 6px 0 0; padding-left: 18px; font: 12px/1.6 var(--mon
             <div class="medidor" style="grid-template-columns:1fr;margin-top:18px"><div class="pista"><div class="relleno" id="t-bat-m" style="width:0"></div></div></div></div></div>
         <div class="cristal tarjeta c3"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Hoy</h2></div>
           <div class="cuerpo"><div class="cifra"><span class="valor" id="t-ordenes">–</span><span class="detalle">órdenes hoy</span></div>
-            <div class="cifra" style="margin-top:10px"><span class="detalle" id="t-pend">&nbsp;</span></div></div></div>
+            <div class="cifra" style="margin-top:10px"><span class="detalle" id="t-pend">&nbsp;</span></div>
+            <div class="cifra" style="margin-top:6px"><span class="detalle" id="t-foco" title="Modo foco: «concéntrame 50 minutos»">&nbsp;</span></div></div></div>
 
         <div class="cristal tarjeta c4"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Temporizadores</h2><span class="extra" id="n-temp"></span></div>
           <div class="cuerpo"><div id="temporizadores"></div>
@@ -764,6 +765,11 @@ async function refrescar() {
 
   const hoy = new Date().toISOString().slice(0, 10);
   $("t-ordenes").textContent = d.historial.filter(x => x.ts.startsWith(hoy)).length;
+  if (d.foco) {
+    const h = m => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60 ? m % 60 + " min" : ""}`.trim() : `${m} min`;
+    $("t-foco").textContent = d.foco.activo ? `En foco: quedan ${Math.ceil(d.foco.restante / 60)} min`
+      : (d.foco.semana_min ? `Foco: ${h(d.foco.hoy_min)} hoy · ${h(d.foco.semana_min)} semana` + (d.foco.racha_dias > 1 ? ` · ${d.foco.racha_dias} días seguidos` : "") : "");
+  }
   $("t-pend").textContent = `${d.tareas.length} tareas · ${d.recordatorios.length} recordatorios`;
   lista("actividad", d.historial.slice(0, 7), x => h("li", {}, h("span", { class: "txt" + (x.ok ? "" : " mal"), title: x.texto }, x.texto), h("span", { class: "meta" }, `${x.origen} · ${hace(x.ts)}`)), "Todavía no hay actividad.");
 

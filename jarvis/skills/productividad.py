@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -102,6 +103,27 @@ def dictar(ctx, texto: str):
     time.sleep(0.4)  # da tiempo a soltar el atajo / volver a la ventana
     ctx.plataforma.escribir_texto(texto)
     return Resultado("Escrito.")
+
+
+@comando(
+    "modo_dictado", "Empieza o termina el modo dictado: lo que el usuario diga se escribe en la ventana activa hasta «fin del dictado».",
+    parametros={"accion": {"type": "string", "enum": ["empieza", "termina"]}},
+    patrones=[r"(?P<accion>dicta|dictado|modo dictado|activa (el )?(modo )?dictado|empieza a dictar|quiero dictar|vamos a dictar|voy a dictar)",
+              r"(?P<accion>fin del dictado|termina (el )?dictado|para (el )?dictado|deja de dictar|desactiva (el )?(modo )?dictado)"],
+    categoria="productividad", ejemplos=["dicta", "fin del dictado"], prioridad=45, para_ia=False,
+)
+def modo_dictado(ctx, accion: str = "empieza"):
+    from ..core.dictado import Dictado
+
+    dictado = ctx.servicios.setdefault("dictado", Dictado(ctx))
+    if re.match(r"fin|termina|para|deja|desactiva", accion):
+        return dictado.terminar() if dictado.activo else "No estaba dictando."
+    if dictado.activo:
+        return "Ya estoy dictando. Di «fin del dictado» para terminar."
+    error = dictado.iniciar()
+    if error:
+        return Resultado(error, ok=False)
+    return "Dictando. Pon el cursor donde quieras escribir y habla; di «fin del dictado» para terminar."
 
 
 # ── archivos ──────────────────────────────────────────────────────

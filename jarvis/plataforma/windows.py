@@ -148,6 +148,18 @@ class PlataformaWindows(Plataforma):
         user32.EnumWindows(visitar, 0)
         return ventanas
 
+    def titulo_ventana_activa(self) -> str:
+        try:
+            import ctypes
+
+            u = ctypes.windll.user32
+            h = u.GetForegroundWindow()
+            buf = ctypes.create_unicode_buffer(u.GetWindowTextLengthW(h) + 1)
+            u.GetWindowTextW(h, buf, len(buf))
+            return buf.value
+        except Exception:
+            return ""
+
     def enfocar_app(self, nombre: str) -> bool:
         import ctypes
 

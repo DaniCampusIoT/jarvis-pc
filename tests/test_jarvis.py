@@ -1355,7 +1355,7 @@ def test_whisper_pasa_al_procesador_si_falla_la_gpu(asistente):
     v.aj = asistente.aj
     v._WhisperModel = WhisperFalso
     v._cargar_whisper("cuda")
-    v._grabar = lambda espera: [b"\x00\x00" * 1280] * 10
+    v._grabar = lambda espera, maximo=None: [b"\x00\x00" * 1280] * 10
     v._guardar_wav = lambda bloques, ruta: ruta
     v._a_float32 = lambda bloques: np.zeros(12800, dtype=np.float32)
     assert v._grabar_y_transcribir() == "pon música"
@@ -1739,3 +1739,125 @@ def test_lanzar_autoactualizacion_reinicia(asistente, monkeypatch):
             break
         time.sleep(0.02)
     assert avisos == ["Actualizado con 2 cambios."] and asistente.reiniciar and asistente.salir.is_set()
+
+
+def test_dictado(asistente, monkeypatch):
+    from jarvis.core.dictado import preparar
+
+    assert preparar("Hola Ana, punto y aparte. Qué tal") == "Hola Ana.\nQué tal"
+    assert preparar("uno nueva línea dos") == "uno\ndos"
+
+    class Voz:
+        disponible, _whisper, dictado = True, object(), None
+
+    asistente.servicios["voz"] = Voz()
+    escrito, teclas = [], []
+    monkeypatch.setattr(asistente.plataforma, "escribir_texto", escrito.append)
+    monkeypatch.setattr(asistente.plataforma, "pulsar_teclas", teclas.append)
+    monkeypatch.setattr(asistente, "notificar", lambda *a, **k: None)
+    assert asistente.procesar("dicta", hablar=False).startswith("Dictando")
+    d = asistente.servicios["dictado"]
+    assert Voz.dictado == d.recibir or asistente.servicios["voz"].dictado == d.recibir
+    d.recibir("Hola Ana.")
+    d.recibir("¿Qué tal?")
+    d.recibir("borra eso")
+    d.recibir("Nos vemos.")
+    assert escrito == ["Hola Ana.", " ¿Qué tal?", " Nos vemos."] and len(teclas) == len(" ¿Qué tal?")
+    d.recibir("fin del dictado")
+    assert not d.activo and asistente.servicios["voz"].dictado is None
+    asistente.servicios["voz"]._whisper = None
+    assert "Whisper" in asistente.procesar("dicta", hablar=False)
+
+
+def test_portapapeles(asistente, monkeypatch):
+    from jarvis.core.portapapeles import HistorialPortapapeles
+
+    copiado = {"t": ""}
+    teclas = []
+    monkeypatch.setattr(asistente.plataforma, "portapapeles_leer", lambda: copiado["t"])
+    monkeypatch.setattr(asistente.plataforma, "portapapeles_escribir", lambda t: copiado.update(t=t))
+    monkeypatch.setattr(asistente.plataforma, "pulsar_teclas", teclas.append)
+    h = asistente.servicios["portapapeles"] = HistorialPortapapeles(asistente.plataforma)
+    for t in ("primero", "segundo", "tercero"):
+        h.anotar(t)
+    copiado["t"] = "tercero"
+    assert "1: tercero" in asistente.procesar("qué he copiado", hablar=False)
+    assert asistente.procesar("pega lo que copié antes", hablar=False) == "Pegado." and copiado["t"] == "segundo"
+    assert teclas == [["ctrl", "v"]]
+    asistente.procesar("pega el 3", hablar=False)
+    assert copiado["t"] == "primero"
+    assert "tantas" in asistente.procesar("pega el 9", hablar=False)
+    pedidas = []
+    monkeypatch.setattr(asistente.agente, "completar", lambda p, **k: pedidas.append(p) or "Hello")
+    monkeypatch.setattr(type(asistente.agente), "disponible", property(lambda self: True), raising=False)
+    copiado["t"] = "Hola"
+    assert "Hello" in asistente.procesar("traduce lo que he copiado al inglés", hablar=False)
+    assert copiado["t"] == "Hello" and "ingl" in pedidas[0] and "Hola" in pedidas[0]
+
+
+def test_avisame_cuando(asistente, monkeypatch, tmp_path):
+    from jarvis.core import avisos_pc
+
+    assert avisos_pc.interpretar("la gpu baje de 50 grados").umbral == 50
+    monkeypatch.setattr(avisos_pc, "carpeta_descargas", lambda: tmp_path)
+    (tmp_path / "peli.mkv.part").write_text("x")
+    avisos = []
+    monkeypatch.setattr(asistente, "notificar", lambda t, *a, **k: avisos.append(t))
+    assert asistente.procesar("avísame cuando termine la descarga", hablar=False) == "Vale, te aviso cuando termine la descarga."
+    v = asistente.servicios["vigilante_pc"]
+    v.comprobar()
+    assert not avisos
+    (tmp_path / "peli.mkv.part").rename(tmp_path / "peli.mkv")
+    v.comprobar()
+    v.comprobar()
+    assert avisos == ["Ha terminado la descarga: peli.mkv."] and not v.activas
+
+    temperaturas = iter([70, 70, 45])
+    monkeypatch.setattr(avisos_pc, "medir", lambda c: next(temperaturas))
+    assert "50 °C" in asistente.procesar("avísame cuando la gpu baje de 50 grados", hablar=False)
+    assert "temperatura de la GPU" in asistente.procesar("qué estás vigilando", hablar=False)
+    v.comprobar()
+    v.comprobar()
+    assert "ha bajado de 50" in avisos[-1] and "ahora 45" in avisos[-1]
+    assert "no veo nada" in asistente.procesar("avísame cuando se cierre programainexistentexyz", hablar=False)
+    assert asistente.procesar("avísame si esto baja de 80 euros", hablar=False) != "No sé vigilar eso."  # precios: otra orden
+
+
+def test_modo_foco(asistente, monkeypatch):
+    from jarvis.core import foco as modulo
+
+    monkeypatch.setattr(asistente, "notificar", lambda *a, **k: None)
+    monkeypatch.setattr(modulo.threading, "Thread", lambda *a, **k: type("H", (), {"start": lambda self: None})())
+    assert "25 minutos" in asistente.procesar("concéntrame 25 minutos", hablar=False)
+    f = asistente.servicios["foco"]
+    assert f.activo and asistente.situacion == "no_molestar"
+    titulos = iter(["YouTube - Mozilla Firefox"])
+    monkeypatch.setattr(asistente.plataforma, "titulo_ventana_activa", lambda: next(titulos, "Documento"))
+    avisos = []
+    monkeypatch.setattr(asistente.plataforma, "notificar", lambda t, m: avisos.append(m))
+    parar = type("P", (), {"n": 0, "wait": lambda self, s: setattr(self, "n", self.n + 1) or self.n > 2})()
+    f._bucle(parar)
+    assert f.distracciones == 1 and "Youtube" in avisos[0]
+    f.inicio -= 10 * 60
+    f.fin -= 10 * 60
+    texto = asistente.procesar("termina el foco", hablar=False)
+    assert "10 de 25 minutos" in texto and "1 distracción" in texto and asistente.situacion == "normal"
+    assert "10 minutos" in asistente.procesar("cuánto me he concentrado hoy", hablar=False)
+    assert "una hora" not in asistente.procesar("modo foco una hora", hablar=False) and f.restante() > 3500
+
+
+def test_burbuja_avisos_y_archivos(asistente, monkeypatch, tmp_path):
+    from jarvis.io.avatar import accion_archivo, avisos_burbuja
+
+    asistente.aj.datos.setdefault("avatar", {})["correos"] = False
+    assert avisos_burbuja(asistente) == []
+    asistente.notificar("Ha terminado la descarga.", hablar=False)
+    assert avisos_burbuja(asistente) == ["Ha terminado la descarga."]
+    asistente.servicios["avisos_recientes"].clear()
+    doc = tmp_path / "informe.txt"
+    doc.write_text("Las ventas subieron un 20 %.", encoding="utf-8")
+    monkeypatch.setattr(type(asistente.agente), "disponible", property(lambda self: True), raising=False)
+    pedidas = []
+    monkeypatch.setattr(asistente.agente, "completar", lambda p, **k: pedidas.append(p) or "Las ventas subieron.")
+    assert accion_archivo(asistente, str(doc), "resumir") == "Las ventas subieron." and "20 %" in pedidas[0]
+    assert accion_archivo(asistente, str(tmp_path / "no.txt"), "resumir") == "No encuentro ese archivo."

@@ -8,11 +8,13 @@ Para añadir uno nuevo crea un archivo aquí con funciones decoradas con
 
 from . import (  # noqa: F401
     apps,
+    avisos_pc,
     avanzado,
     basico,
     calculo,
     documentos,
     encargos,
+    foco,
     escritorio,
     github,
     google,
@@ -22,6 +24,7 @@ from . import (  # noqa: F401
     memoria,
     multimedia,
     navegador,
+    portapapeles,
     productividad,
     resumen,
     rutinas,

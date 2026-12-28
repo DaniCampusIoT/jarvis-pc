@@ -53,14 +53,23 @@ def url_panel(carpeta_datos: Path, puerto: int = PUERTO_POR_DEFECTO) -> str:
     return f"http://127.0.0.1:{puerto}/#token={obtener_token(carpeta_datos)}"
 
 
+def _foco(asistente):
+    from ..core.foco import ModoFoco
+
+    return asistente.servicios.setdefault("foco", ModoFoco(asistente))
+
+
 def estado_burbuja(asistente) -> dict:
     """Lo mínimo para la burbuja flotante: qué hace Jarvis y lo último que dijo."""
     from .bandeja import estado_visual
 
-    respuesta = ""
+    from .avatar import avisos_burbuja
+
+    # Lo que responde a lo que pides desde la propia burbuja (archivos soltados) se enseña siempre.
+    respuesta = asistente.servicios.get("respuesta_avatar", "")
     if asistente.aj.get("avatar.mostrar_respuestas", False):
         respuesta = (getattr(asistente, "ultima_respuesta", "") or "")[:400]
-    return {"estado": estado_visual(asistente), "respuesta": respuesta,
+    return {"estado": estado_visual(asistente), "respuesta": respuesta, "avisos": avisos_burbuja(asistente),
             "situacion": asistente.situacion, "perfil": asistente.perfil}
 
 
@@ -95,6 +104,7 @@ def estado_panel(asistente) -> dict:
             for r in m.ultimas_ordenes(60)
         ],
         "ahora": datetime.now().isoformat(timespec="seconds"),
+        "foco": _foco(asistente).estadisticas(),
     }
 
 
@@ -384,6 +394,29 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 return self._responder(200, {"respuesta": procesar(texto, "api")})
             if asistente is None:
                 return self._responder(404, {"error": "ruta desconocida"})
+            if self.path == "/api/burbuja/vistos":
+                cola = asistente.servicios.get("avisos_recientes")
+                if cola is not None:
+                    cola.clear()
+                return self._responder(200, {"respuesta": "ok"})
+            if self.path == "/api/burbuja/archivo":
+                from .avatar import accion_archivo
+
+                def trabajar(ruta=str(cuerpo.get("ruta", "")), accion=str(cuerpo.get("accion", "resumir")),
+                             pregunta=str(cuerpo.get("pregunta", ""))[:500]):
+                    asistente.ocupado.set()
+                    try:
+                        texto = accion_archivo(asistente, ruta, accion, pregunta)
+                    except Exception as error:
+                        logging.exception("Archivo soltado en la burbuja")
+                        texto = f"No he podido: {error}"
+                    finally:
+                        asistente.ocupado.clear()
+                    asistente.servicios["respuesta_avatar"] = texto
+                    asistente.decir(texto)
+
+                threading.Thread(target=trabajar, name="burbuja-archivo", daemon=True).start()
+                return self._responder(200, {"respuesta": "ok"})
             if self.path == "/api/burbuja/accion":
                 accion = (asistente.servicios.get("acciones") or {}).get(str(cuerpo.get("accion", "")))
                 if accion is None:
