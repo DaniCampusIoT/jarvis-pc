@@ -1087,8 +1087,15 @@ setInterval(() => { if (activa === "agenda" && document.visibilityState === "vis
 
 /* ── Encargos ─────────────────────────────────────────────────────────────── */
 const ESTADOS_E = { en_curso: "En marcha", terminado: "Terminado", fallido: "Fallido", cancelado: "Cancelado" };
+const PASOS_ABIERTOS = new Set();   // encargos con "Ver pasos" desplegado: sobreviven al refresco
 async function cargarEncargos() {
   let d; try { d = await api("/api/encargos"); } catch (e) { return; }
+  // Antes de repintar, guarda el scroll de cada lista de pasos (y si estaba abajo del todo, para seguir el último paso).
+  const scrolls = new Map();
+  for (const det of document.querySelectorAll("#lista-encargos details.pasos")) {
+    const ol = det.querySelector("ol");
+    if (ol) scrolls.set(det.dataset.id, { arriba: ol.scrollTop, alFinal: ol.scrollTop + ol.clientHeight >= ol.scrollHeight - 4 });
+  }
   const activos = d.encargos.filter(e => e.estado === "en_curso").length;
   $("n-encargos").textContent = activos ? `${activos} en marcha` : `${d.encargos.length}`;
   if (!d.ia) $("n-encargos").textContent = "Necesitan la IA configurada";
@@ -1097,11 +1104,17 @@ async function cargarEncargos() {
     h("span", { class: "txt", style: "white-space:normal" }, h("b", {}, e.peticion),
       h("div", { class: "meta", style: "white-space:normal" }, `${fechaCorta(e.inicio)}${e.fin ? " → " + fechaCorta(e.fin) : ""} · ${e.pasos.length} pasos`),
       e.resumen ? h("div", { style: "margin-top:4px;color:var(--texto-2)" }, e.resumen) : null,
-      e.pasos.length ? h("details", { class: "pasos" }, h("summary", {}, "Ver pasos"), h("ol", {}, ...e.pasos.map(p => h("li", {}, p)))) : null),
+      e.pasos.length ? h("details", { class: "pasos", "data-id": e.id, open: PASOS_ABIERTOS.has(e.id),
+        ontoggle: ev => ev.target.open ? PASOS_ABIERTOS.add(e.id) : PASOS_ABIERTOS.delete(e.id) },
+        h("summary", {}, "Ver pasos"), h("ol", {}, ...e.pasos.map(p => h("li", {}, p)))) : null),
     h("span", { style: "display:flex;gap:6px;flex-direction:column" },
       e.estado === "terminado" ? h("button", { class: "boton mini", onclick: () => verInforme(e) }, "Ver informe") : null,
       e.estado === "en_curso" ? h("button", { class: "boton mini", onclick: async () => { try { aviso((await api("/api/encargo/cancelar", "POST", { id: e.id })).respuesta); cargarEncargos(); } catch (x) { aviso(x.message, true); } } }, "Cancelar") : null)),
     "Aún no has encargado nada. Prueba: «encárgate de comparar tarifas de luz con lo que pago ahora».");
+  for (const det of document.querySelectorAll("#lista-encargos details.pasos[open]")) {
+    const ol = det.querySelector("ol"), antes = scrolls.get(det.dataset.id);
+    if (ol && antes) ol.scrollTop = antes.alFinal ? ol.scrollHeight : antes.arriba;
+  }
 }
 /* Markdown mínimo y seguro (solo nodos de texto): títulos, listas, tablas, negrita, enlaces. */
 function enLinea(texto) {
