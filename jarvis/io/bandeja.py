@@ -2,7 +2,7 @@
 Icono en la bandeja del sistema (pystray + Pillow).
 
 El color indica el estado:  azul = en espera · verde = escuchando ·
-naranja = pensando · gris = silencio / reunión.
+naranja = pensando · violeta = hablando · gris = silencio / reunión.
 El menú permite hablar, escribir, silenciar, cambiar de modo, abrir el
 panel y salir.
 """
@@ -18,8 +18,24 @@ _COLORES = {
     "espera": (37, 99, 235),
     "escuchando": (22, 163, 74),
     "pensando": (234, 136, 12),
+    "hablando": (139, 92, 246),
     "silencio": (120, 128, 140),
 }
+
+
+def estado_visual(asistente) -> str:
+    """Qué está haciendo Jarvis ahora: espera, escuchando, pensando, hablando o silencio."""
+    voz = asistente.servicios.get("voz")
+    tts = asistente.servicios.get("tts")
+    if voz is not None and voz.escuchando.is_set():
+        return "escuchando"
+    if tts is not None and getattr(tts, "hablando", None) is not None and tts.hablando.is_set():
+        return "hablando"
+    if asistente.ocupado.is_set():
+        return "pensando"
+    if (tts is not None and getattr(tts, "silenciada", False)) or asistente.situacion in {"reunion", "no_molestar"}:
+        return "silencio"
+    return "espera"
 
 
 def _icono(color: tuple[int, int, int]):
@@ -41,15 +57,7 @@ class Bandeja:
         self._parar = threading.Event()
 
     def _estado_actual(self) -> str:
-        voz = self.asistente.servicios.get("voz")
-        tts = self.asistente.servicios.get("tts")
-        if voz is not None and voz.escuchando.is_set():
-            return "escuchando"
-        if self.asistente.ocupado.is_set():
-            return "pensando"
-        if (tts is not None and tts.silenciada) or self.asistente.situacion in {"reunion", "no_molestar"}:
-            return "silencio"
-        return "espera"
+        return estado_visual(self.asistente)
 
     def iniciar(self) -> bool:
         try:

@@ -53,6 +53,14 @@ def url_panel(carpeta_datos: Path, puerto: int = PUERTO_POR_DEFECTO) -> str:
     return f"http://127.0.0.1:{puerto}/#token={obtener_token(carpeta_datos)}"
 
 
+def estado_burbuja(asistente) -> dict:
+    """Lo mínimo para la burbuja flotante: qué hace Jarvis y lo último que dijo."""
+    from .bandeja import estado_visual
+
+    return {"estado": estado_visual(asistente), "respuesta": (getattr(asistente, "ultima_respuesta", "") or "")[:400],
+            "situacion": asistente.situacion, "perfil": asistente.perfil}
+
+
 def estado_panel(asistente) -> dict:
     m = asistente.memoria
     plan = asistente.servicios.get("planificador")
@@ -323,6 +331,8 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 return self._responder(200, estado_panel(asistente))
             if self.path == "/api/sistema":
                 return self._responder(200, estado_sistema())
+            if self.path == "/api/burbuja":
+                return self._responder(200, estado_burbuja(asistente))
             ruta_get, _, query = self.path.partition("?")
             if ruta_get.startswith(("/api/correo", "/api/agenda", "/api/resumen", "/api/encargos", "/api/mantenimiento", "/api/ia")):
                 from urllib.parse import parse_qs
@@ -371,6 +381,12 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 return self._responder(200, {"respuesta": procesar(texto, "api")})
             if asistente is None:
                 return self._responder(404, {"error": "ruta desconocida"})
+            if self.path == "/api/burbuja/accion":
+                accion = (asistente.servicios.get("acciones") or {}).get(str(cuerpo.get("accion", "")))
+                if accion is None:
+                    return self._responder(400, {"error": "acción desconocida"})
+                threading.Thread(target=accion, name="burbuja-accion", daemon=True).start()
+                return self._responder(200, {"respuesta": "ok"})
             if self.path == "/api/automatizar":
                 from ..skills.rutinas import automatizar
 

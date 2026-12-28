@@ -232,3 +232,28 @@ def abrir_panel(ctx):
         return "El panel está desactivado (api.activada en config.yaml)."
     ctx.plataforma.abrir_url(url_panel(ctx.aj.ruta("datos"), int(ctx.aj.get("api.puerto", 8765))))
     return "Abriendo el panel."
+
+
+# ── avatar flotante ───────────────────────────────────────────────
+@comando(
+    "avatar", "Muestra u oculta el avatar flotante de Jarvis (la burbuja con la mascota).",
+    parametros={"accion": {"type": "string", "enum": ["muestra", "oculta"]}},
+    patrones=[r"(?P<accion>muestra|ensena|saca|pon|oculta|esconde|quita) (el |la |tu )?(avatar|burbuja|mascota|muneco)"],
+    categoria="sistema", ejemplos=["muestra el avatar", "oculta el avatar"], prioridad=72,
+)
+def avatar(ctx, accion: str):
+    actual = ctx.servicios.get("avatar")
+    vivo = actual is not None and actual.poll() is None
+    if accion in {"oculta", "esconde", "quita"}:
+        if vivo:
+            actual.terminate()
+        return "Avatar oculto." if vivo else "El avatar ya estaba oculto."
+    if vivo:
+        return "El avatar ya está en pantalla."
+    lanzar = ctx.servicios.get("lanzar_avatar")
+    nuevo = lanzar() if lanzar else None
+    if nuevo is None:
+        return Resultado("No puedo mostrar el avatar: hace falta un escritorio y PySide6 "
+                         "(.venv/bin/pip install PySide6-Essentials).", ok=False)
+    ctx.servicios["avatar"] = nuevo
+    return "Ahí lo tienes. Clic para hablar, arrástralo para moverlo, doble clic abre el panel."
