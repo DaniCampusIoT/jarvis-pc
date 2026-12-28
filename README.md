@@ -158,6 +158,13 @@ aprendidos, historial y un editor de `rutinas.yaml`. Con Google conectado tiene 
 **Correo** (bandeja, lector, archivar, destacar y responder) y **Agenda** (vista semanal con las
 videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus informes.
 
+### Actualizar Jarvis
+
+"Actualízate" (o "busca actualizaciones de Jarvis"), o en el menú de la burbuja o del icono de la
+bandeja: **Buscar actualizaciones**. Si hay versión nueva en GitHub la descarga (`git pull`), instala
+las dependencias nuevas si cambiaron y se reinicia solo. Tu `config.yaml`, `.env` y `data/` no se
+tocan; si has cambiado a mano algún archivo del código, avisa y no fuerza nada.
+
 ### Avatar flotante
 
 Una burbuja de cristal con una mascota que te dice de un vistazo qué hace Jarvis: el halo es azul

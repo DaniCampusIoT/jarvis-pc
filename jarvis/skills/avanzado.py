@@ -257,3 +257,21 @@ def avatar(ctx, accion: str):
                          "(.venv/bin/pip install PySide6-Essentials).", ok=False)
     ctx.servicios["avatar"] = nuevo
     return "Ahí lo tienes. Clic para hablar, arrástralo para moverlo, doble clic abre el panel."
+
+
+# ── actualizarse a sí mismo ───────────────────────────────────────
+@comando(
+    "actualizar_jarvis", "Busca una versión nueva de Jarvis en GitHub y, si la hay, la descarga, la instala y se reinicia.",
+    patrones=[r"actualizate", r"actualiza(te)? (a )?jarvis", r"(busca|comprueba|hay) (si hay )?(alguna |una )?(nueva version|actualizacion(es)?) (de jarvis|tuya|tuyas|del asistente)",
+              r"(hay|tienes) (una )?(nueva )?version nueva( de jarvis)?", r"tienes actualizaciones"],
+    categoria="sistema", ejemplos=["actualízate", "busca actualizaciones de Jarvis"], prioridad=74, para_ia=False,
+)
+def actualizar_jarvis(ctx):
+    from ..core.autoactualizar import Autoactualizador, lanzar
+
+    auto = ctx.servicios.setdefault("autoactualizador", Autoactualizador())
+    if not auto.disponible():
+        return Resultado("Esta copia de Jarvis no se instaló con git, así que no puedo actualizarla sola.", ok=False)
+    if not lanzar(ctx):
+        return "Ya me estoy actualizando."
+    return "Busco actualizaciones. Si hay una versión nueva, la instalo y me reinicio."
