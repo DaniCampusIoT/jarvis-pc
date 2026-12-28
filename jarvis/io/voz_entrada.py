@@ -71,6 +71,42 @@ def es_alucinacion(texto: str, segmentos=()) -> bool:
     return bool(segmentos) and all(getattr(s, "no_speech_prob", 0) > 0.6 and getattr(s, "avg_logprob", 0) < -0.8 for s in segmentos)
 
 
+AYUDA_CUDA = ("Para usar la GPU: .venv/bin/pip install nvidia-cublas-cu12 'nvidia-cudnn-cu12==9.*' "
+              "(o pon voz.whisper_device: cpu).")
+
+
+def precargar_cuda() -> list[str]:
+    """Carga cuBLAS y cuDNN instalados con pip (paquetes nvidia-*-cu12) para que faster-whisper los encuentre
+    sin tocar LD_LIBRARY_PATH. Devuelve las librerías cargadas."""
+    import ctypes
+    import sys
+    from pathlib import Path
+
+    carpetas = []
+    for base in map(Path, sys.path):
+        for sub in ("cublas", "cudnn", "cuda_nvrtc", "cuda_runtime"):
+            carpeta = base / "nvidia" / sub / "lib"
+            if carpeta.is_dir():
+                carpetas.append(carpeta)
+    pendientes = sorted({f for c in carpetas for f in c.glob("lib*.so*") if not f.name.endswith(".a")},
+                        key=lambda f: ("Lt" not in f.name, f.name))  # cublasLt antes que cublas
+    cargadas: list[str] = []
+    for _ in range(4):  # varias pasadas: unas dependen de otras
+        fallidas = []
+        for f in pendientes:
+            try:
+                ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL)
+                cargadas.append(f.name)
+            except OSError:
+                fallidas.append(f)
+        if not fallidas or len(fallidas) == len(pendientes):
+            break
+        pendientes = fallidas
+    if cargadas:
+        logging.info("Librerías CUDA de pip cargadas: %d", len(cargadas))
+    return cargadas
+
+
 _FIN = re.compile(r"^((vale |perfecto |genial )?(muchas |mil )?gracias( por todo)?|nada mas|eso es todo|ya esta|ya esta bien|"
                   r"adios|hasta luego|nada|no|no gracias)( jarvis)?$")
 
@@ -106,6 +142,15 @@ class EntradaVoz:
         self.wake_disponible = False
 
     # ── carga de modelos ──────────────────────────────────────────
+    def _cargar_whisper(self, dispositivo: str) -> None:
+        tipo = self.aj.get("voz.whisper_compute", "int8") if dispositivo != "cpu" else "int8"
+        self._whisper = self._WhisperModel(self.aj.get("voz.whisper_modelo", "small"), device=dispositivo, compute_type=tipo)
+        self.dispositivo_whisper = dispositivo
+
+    def _transcribir(self, audio):
+        segmentos, info = self._whisper.transcribe(audio, beam_size=5, vad_filter=True, condition_on_previous_text=False)
+        return list(segmentos), info
+
     def preparar(self) -> bool:
         try:
             import sounddevice  # noqa: F401
@@ -115,15 +160,22 @@ class EntradaVoz:
             return False
 
         logging.info("Cargando Whisper (%s). La primera vez se descarga.", self.aj.get("voz.whisper_modelo"))
+        self._WhisperModel = WhisperModel
+        dispositivo = str(self.aj.get("voz.whisper_device", "cpu")).lower()
+        if dispositivo == "cuda":
+            precargar_cuda()
         try:
-            self._whisper = WhisperModel(
-                self.aj.get("voz.whisper_modelo", "small"),
-                device=self.aj.get("voz.whisper_device", "cpu"),
-                compute_type=self.aj.get("voz.whisper_compute", "int8"),
-            )
+            self._cargar_whisper(dispositivo)
         except Exception as error:
-            logging.error("No se pudo cargar Whisper: %s", error)
-            return False
+            if dispositivo == "cpu":
+                logging.error("No se pudo cargar Whisper: %s", error)
+                return False
+            logging.warning("Whisper no arranca en la GPU (%s): uso el procesador. %s", error, AYUDA_CUDA)
+            try:
+                self._cargar_whisper("cpu")
+            except Exception as error2:
+                logging.error("No se pudo cargar Whisper: %s", error2)
+                return False
 
         motor = self.aj.get("voz.motor_activacion", "auto")
         if motor in {"auto", "openwakeword"}:
@@ -423,10 +475,16 @@ class EntradaVoz:
         try:
             # Se pasa el audio ya decodificado: así faster-whisper no usa PyAV
             # (algunas combinaciones de versiones de PyAV fallan al abrir el WAV).
-            segmentos, info = self._whisper.transcribe(
-                self._a_float32(bloques), beam_size=5, vad_filter=True, condition_on_previous_text=False
-            )
-            segmentos = list(segmentos)
+            audio = self._a_float32(bloques)
+            try:
+                segmentos, info = self._transcribir(audio)
+            except RuntimeError as error:
+                # La GPU puede cargar el modelo y fallar al usarlo (faltan cuBLAS/cuDNN): se pasa al procesador.
+                if getattr(self, "dispositivo_whisper", "cpu") == "cpu" or not re.search(r"cublas|cudnn|cuda", str(error), re.I):
+                    raise
+                logging.warning("Whisper falla en la GPU (%s): paso al procesador. %s", error, AYUDA_CUDA)
+                self._cargar_whisper("cpu")
+                segmentos, info = self._transcribir(audio)
             texto = " ".join(s.text.strip() for s in segmentos).strip()
             logging.info("Whisper [%s %.2f]: %s", info.language, info.language_probability, texto)
             if es_alucinacion(texto, segmentos):
