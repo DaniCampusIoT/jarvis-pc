@@ -236,6 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     if ajustes.get("eventos.activados", True):
         monitor.iniciar()
     vigilante.iniciar()  # no hace nada hasta que conectes Google
+    if ajustes.get("ausente.activado", True):
+        from .core.ausente import ModoAusente
+
+        asistente.servicios["ausente"] = ModoAusente(asistente)
+        asistente.servicios["ausente"].iniciar()
     if ajustes.get("portapapeles.historial", True):
         from .core.portapapeles import HistorialPortapapeles
 
@@ -325,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
     from .io.telegram import BotTelegram
 
     bot = BotTelegram(ajustes, lambda t, o: asistente.procesar(t, o, hablar=False))
+    bot.asistente = asistente
+    asistente.servicios["telegram"] = bot
     if bot.iniciar():
         asistente.al_notificar.append(bot.avisar)
         asistente.servicios["telegram"] = bot

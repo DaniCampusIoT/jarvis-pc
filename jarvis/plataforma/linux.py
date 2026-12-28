@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import logging
 import os
+import re
 import shlex
 from pathlib import Path
 
@@ -98,6 +99,73 @@ class PlataformaLinux(Plataforma):
 
     def abrir(self, objetivo) -> None:
         lanzar(["xdg-open", str(objetivo)])
+
+    def listar_ventanas(self) -> list[dict] | None:
+        if not existe("wmctrl"):
+            return None
+        ventanas = []
+        for linea in ejecutar(["wmctrl", "-lGx"], comprobar=False, timeout=3).stdout.splitlines():
+            partes = linea.split(None, 8)
+            if len(partes) < 8 or partes[1] == "-1":  # -1: paneles y escritorio
+                continue
+            ident, _, x, y, w, h, clase = partes[:7]
+            ventanas.append({"id": ident, "clase": clase.split(".")[-1].lower(), "titulo": partes[8] if len(partes) > 8 else "",
+                             "x": int(x), "y": int(y), "w": int(w), "h": int(h)})
+        return ventanas
+
+    def mover_ventana(self, ident, x: int, y: int, w: int, h: int) -> None:
+        if not existe("wmctrl"):
+            raise NoSoportado("Para colocar ventanas instala wmctrl: sudo apt install wmctrl")
+        ejecutar(["wmctrl", "-ir", str(ident), "-b", "remove,maximized_vert,maximized_horz,fullscreen"], comprobar=False)
+        ejecutar(["wmctrl", "-ir", str(ident), "-e", f"0,{x},{y},{w},{h}"], comprobar=False)
+        ejecutar(["wmctrl", "-ia", str(ident)], comprobar=False)
+
+    def area_trabajo(self) -> tuple[int, int, int, int] | None:
+        if not existe("xprop"):
+            return None
+        salida = ejecutar(["xprop", "-root", "_NET_WORKAREA"], comprobar=False, timeout=2).stdout
+        numeros = [int(n) for n in re.findall(r"\d+", salida.split("=", 1)[-1])[:4]] if "=" in salida else []
+        return tuple(numeros) if len(numeros) == 4 else None
+
+    def segundos_inactivo(self) -> float | None:
+        # Extensión XScreenSaver de X11 (libXss), sin programas extra; si no, xprintidle.
+        try:
+            import ctypes
+            import ctypes.util
+
+            if not hasattr(self, "_xss"):
+                x11 = ctypes.cdll.LoadLibrary(ctypes.util.find_library("X11") or "libX11.so.6")
+                xss = ctypes.cdll.LoadLibrary(ctypes.util.find_library("Xss") or "libXss.so.1")
+
+                class Info(ctypes.Structure):
+                    _fields_ = [("window", ctypes.c_ulong), ("state", ctypes.c_int), ("kind", ctypes.c_int),
+                                ("til_or_since", ctypes.c_ulong), ("idle", ctypes.c_ulong), ("event_mask", ctypes.c_ulong)]
+
+                x11.XOpenDisplay.restype = ctypes.c_void_p
+                x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+                xss.XScreenSaverAllocInfo.restype = ctypes.POINTER(Info)
+                xss.XScreenSaverQueryInfo.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(Info)]
+                pantalla = x11.XOpenDisplay(None)
+                self._xss = (x11, xss, pantalla, xss.XScreenSaverAllocInfo()) if pantalla else None
+            if self._xss:
+                x11, xss, pantalla, info = self._xss
+                if xss.XScreenSaverQueryInfo(pantalla, x11.XDefaultRootWindow(pantalla), info):
+                    return info.contents.idle / 1000
+        except Exception:
+            self._xss = None
+        if existe("xprintidle"):
+            try:
+                return int(ejecutar(["xprintidle"], comprobar=False, timeout=2).stdout.strip()) / 1000
+            except ValueError:
+                pass
+        return None
+
+    def pantalla_bloqueada(self) -> bool:
+        sesion = os.environ.get("XDG_SESSION_ID")
+        if not sesion or not existe("loginctl"):
+            return False
+        r = ejecutar(["loginctl", "show-session", sesion, "-p", "LockedHint", "--value"], comprobar=False, timeout=3)
+        return r.stdout.strip() == "yes"
 
     def titulo_ventana_activa(self) -> str:
         # X11 (o XWayland). En Wayland puro no hay forma estándar de saberlo.

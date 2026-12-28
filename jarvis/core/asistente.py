@@ -68,7 +68,8 @@ class Asistente:
         self.origen_actual = "consola"
         self.orden_anterior: dict | None = None  # {"texto", "via"} de la última orden atendida
         self.salir = threading.Event()
-        self.reiniciar = False  # al salir, arrancar de nuevo (tras actualizarse)
+        self.reiniciar = False
+        self.ausente = False  # modo ausente: no habla, los avisos van al móvil  # al salir, arrancar de nuevo (tras actualizarse)
         self.servicios: dict[str, Any] = {}  # temporizadores, scheduler, voz...
         self.hablante: str | None = None  # quién dio la última orden por voz, si se reconoce
         self.al_responder: list[Callable[[str], None]] = []
@@ -113,7 +114,7 @@ class Asistente:
             self.plataforma.notificar(titulo, texto)
         except Exception:
             logging.debug("Notificación fallida", exc_info=True)
-        self.decir(texto, hablar=hablar)
+        self.decir(texto, hablar=hablar and not self.ausente)
         for fn in self.al_notificar:
             try:
                 fn(titulo, texto)
@@ -283,6 +284,7 @@ class Asistente:
                 res = Resultado("Ha habido un error interno con esa orden. Lo tienes en logs/jarvis.log.", ok=False)
             finally:
                 self.ocupado.clear()
+            self.ultimo_resultado = res  # p. ej. para que Telegram mande el archivo que ha generado la orden
             if not hablar:
                 self.ultima_respuesta = res.texto
             elif res.datos.get("hablado"):

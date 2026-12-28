@@ -1861,3 +1861,97 @@ def test_burbuja_avisos_y_archivos(asistente, monkeypatch, tmp_path):
     monkeypatch.setattr(asistente.agente, "completar", lambda p, **k: pedidas.append(p) or "Las ventas subieron.")
     assert accion_archivo(asistente, str(doc), "resumir") == "Las ventas subieron." and "20 %" in pedidas[0]
     assert accion_archivo(asistente, str(tmp_path / "no.txt"), "resumir") == "No encuentro ese archivo."
+
+
+def test_telegram_voz_fotos_y_archivos(asistente, monkeypatch, tmp_path):
+    from jarvis.io.telegram import BotTelegram
+
+    bot = BotTelegram(asistente.aj, lambda t, o: asistente.procesar(t, o, hablar=False))
+    bot.permitidos, bot.asistente = {7}, asistente
+    enviados, fotos = [], []
+    monkeypatch.setattr(bot, "enviar", lambda chat, t: enviados.append(t))
+    monkeypatch.setattr(bot, "enviar_foto", lambda chat, ruta, t="": fotos.append(ruta))
+    monkeypatch.setattr(bot, "descargar", lambda fid, destino: (destino.parent.mkdir(parents=True, exist_ok=True),
+                                                                 destino.write_bytes(b"x"), destino)[2])
+
+    class Voz:
+        _whisper = object()
+
+        def transcribir_archivo(self, ruta):
+            return "qué hora es"
+
+    asistente.servicios["voz"] = Voz()
+    bot.atender({"chat": {"id": 7}, "voice": {"file_id": "a"}})
+    assert enviados[0] == "🎙 «qué hora es»" and ":" in enviados[1]
+
+    enviados.clear()
+    bot.atender({"chat": {"id": 7}, "photo": [{"file_id": "p1"}, {"file_id": "p2"}]})
+    assert "¿Qué hago?" in enviados[0]
+    monkeypatch.setattr(type(asistente.agente), "disponible", property(lambda self: True), raising=False)
+    monkeypatch.setattr(asistente.agente, "ver_imagen", lambda ruta, p: "TOTAL 12,50" if "Transcribe" in p else "Un gato.")
+    bot.atender({"chat": {"id": 7}, "text": "copia el texto"})
+    bot.atender({"chat": {"id": 7}, "text": "descríbela"})
+    assert enviados[1:] == ["TOTAL 12,50", "Un gato."]
+    asistente.aj.datos.setdefault("integraciones", {}).setdefault("telegram", {})["carpeta_fotos"] = str(tmp_path / "fotos")
+    bot.atender({"chat": {"id": 7}, "text": "guárdala"})
+    assert "Guardada" in enviados[-1] and list((tmp_path / "fotos").iterdir())
+
+    captura = tmp_path / "c.png"
+    captura.write_bytes(b"png")
+    monkeypatch.setattr(asistente.plataforma, "captura", lambda destino: captura)
+    bot.atender({"chat": {"id": 7}, "text": "captura de pantalla"})
+    assert fotos == [captura]
+    bot.atender({"chat": {"id": 99}, "text": "hola"})
+    assert "No estás autorizado" in enviados[-1]
+
+
+def test_modo_ausente(asistente, monkeypatch):
+    from jarvis.core.ausente import ModoAusente
+    from jarvis.io.telegram import BotTelegram
+
+    inactivo = {"s": 5}
+    monkeypatch.setattr(asistente.plataforma, "segundos_inactivo", lambda: inactivo["s"])
+    monkeypatch.setattr(asistente.plataforma, "pantalla_bloqueada", lambda: False)
+    monkeypatch.setattr(asistente.plataforma, "notificar", lambda *a: None)
+    dichos = []
+    monkeypatch.setattr(asistente, "decir", lambda t, hablar=True: dichos.append((t, hablar)))
+    m = asistente.servicios["ausente"] = ModoAusente(asistente)
+    bot = BotTelegram(asistente.aj, None)
+    bot.permitidos, bot.asistente = {7}, asistente
+    asistente.aj.datos.setdefault("integraciones", {}).setdefault("telegram", {})["reenviar_avisos"] = "ausente"
+    al_movil = []
+    monkeypatch.setattr(bot, "enviar", lambda chat, t: al_movil.append(t))
+    asistente.al_notificar.append(bot.avisar)
+
+    asistente.notificar("Pasta lista")
+    assert dichos[-1] == ("Pasta lista", True) and al_movil == []
+    inactivo["s"] = 11 * 60
+    m.comprobar()
+    assert asistente.ausente
+    asistente.notificar("Ha terminado la descarga.")
+    assert dichos[-1] == ("Ha terminado la descarga.", False) and al_movil == ["🔔 Ha terminado la descarga."]
+    inactivo["s"] = 2
+    m.comprobar()
+    assert not asistente.ausente and "Mientras no estabas" in dichos[-1][0] and "descarga" in dichos[-1][0]
+    assert asistente.procesar("me voy", hablar=False).startswith("Hasta luego") and asistente.ausente
+    m.comprobar()
+    assert asistente.ausente  # «me voy» aguanta aunque acabes de tocar el ratón
+    assert "No ha pasado nada" in asistente.procesar("ya estoy aquí", hablar=False)
+
+
+def test_colocar_ventanas(asistente, monkeypatch, tmp_path):
+    ventanas = [{"id": "0x1", "clase": "firefox", "titulo": "YouTube — Mozilla Firefox", "x": 0, "y": 0, "w": 800, "h": 600},
+                {"id": "0x2", "clase": "code", "titulo": "jarvis - Visual Studio Code", "x": 10, "y": 10, "w": 800, "h": 600}]
+    movidas = {}
+    monkeypatch.setattr(asistente.plataforma, "listar_ventanas", lambda: [dict(v) for v in ventanas])
+    monkeypatch.setattr(asistente.plataforma, "area_trabajo", lambda: (0, 30, 2000, 1000))
+    monkeypatch.setattr(asistente.plataforma, "mover_ventana", lambda i, x, y, w, h: movidas.update({i: (x, y, w, h)}))
+    assert asistente.procesar("firefox a la izquierda y vs code a la derecha", hablar=False) == "Colocado."
+    assert movidas == {"0x1": (0, 30, 1000, 1000), "0x2": (1000, 30, 1000, 1000)}
+    assert "No encuentro" in asistente.procesar("pon gimp a la derecha", hablar=False)
+    ventanas[0].update(x=5, y=6, w=700, h=500)
+    assert "2 ventanas" in asistente.procesar("guarda la disposición trabajo", hablar=False)
+    movidas.clear()
+    assert "2 ventanas colocadas" in asistente.procesar("pon la disposición trabajo", hablar=False)
+    assert movidas["0x1"] == (5, 6, 700, 500)
+    assert "trabajo" in asistente.procesar("qué disposiciones tienes", hablar=False)

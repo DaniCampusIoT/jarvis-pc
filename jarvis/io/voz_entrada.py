@@ -140,6 +140,7 @@ class EntradaVoz:
         self.sr = int(self.aj.get("voz.sample_rate", 16000))
         self.disponible = False
         self.wake_disponible = False
+        self._cerrojo_whisper = threading.Lock()
         self.dictado: Callable[[str], None] | None = None  # modo dictado: recibe cada frase (o "" si silencio)
 
     # ── carga de modelos ──────────────────────────────────────────
@@ -282,6 +283,23 @@ class EntradaVoz:
         if self.tts.ocupada:
             self.tts.interrumpir()
         self.forzar.set()
+
+    def transcribir_archivo(self, ruta) -> str:
+        """Transcribe un audio (p. ej. una nota de voz de Telegram, .ogg) con el mismo Whisper. Necesita ffmpeg."""
+        import subprocess
+
+        import numpy as np
+
+        if self._whisper is None:
+            return ""
+        crudo = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(ruta), "-f", "s16le", "-ac", "1",
+                                "-ar", "16000", "-"], capture_output=True, timeout=120).stdout
+        audio = np.frombuffer(crudo, dtype=np.int16).astype(np.float32) / 32768.0
+        if not audio.size:
+            return ""
+        with self._cerrojo_whisper:
+            segmentos, _ = self._transcribir(audio)
+            return " ".join(s.text.strip() for s in segmentos).strip()
 
     def _paso_dictado(self) -> None:
         """Modo dictado: cada frase se transcribe y se entrega a ``self.dictado`` (sin palabra de activación)."""
