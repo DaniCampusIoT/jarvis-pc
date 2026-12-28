@@ -186,6 +186,23 @@ videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus inform
   centro, tercios o pantalla completa. «Guarda la disposición trabajo» y «pon la disposición trabajo». En Linux necesita
   `wmctrl` (`sudo apt install wmctrl`, X11).
 
+### Spotify a fondo
+
+Con Spotify conectado (Premium, credenciales en `.env`), todo sin IA:
+- **Qué suena**: «¿qué suena?» → canción, artista, disco y año, y si ya está en tus me gusta.
+- **Me gusta / cola**: «me gusta esta canción», «quítala de me gusta», «añade Wonderwall a la cola», «pon después …».
+- **Más de lo mismo**: «pon algo parecido», «pon más de este artista», «pon el disco entero».
+- **Tus cosas**: «pon mi lista Gimnasio», «pon mis me gusta», «pon mis favoritas del mes / de siempre», «¿qué listas tengo?»,
+  «añade esta canción a la lista Viaje», «crea la lista Viaje con esta canción».
+- **Control**: «activa el aleatorio», «repite esta canción / la lista», «quita la repetición», «volumen de Spotify al 30»,
+  «adelanta 30 segundos», «vuelve 10 segundos», «empieza la canción de nuevo».
+- **Dispositivos**: «pasa la música al móvil», «pon Spotify en el altavoz del salón», «¿qué dispositivos hay?».
+- **Estadísticas**: «¿qué es lo que más escucho?», «mis canciones más escuchadas», «¿qué canción sonaba antes?».
+- **Otros**: «sigue a este artista», «pásame el enlace de esta canción» (también lo copia), «para la música en 30 minutos»
+  (baja el volumen poco a poco en el último minuto; «cancela el temporizador de música»).
+
+La primera vez tras actualizar, Spotify te pedirá autorizar los permisos nuevos en el navegador.
+
 ### Actualizar Jarvis
 
 "Actualízate" (o "busca actualizaciones de Jarvis"), o en el menú de la burbuja o del icono de la

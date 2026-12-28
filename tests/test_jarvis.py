@@ -2053,3 +2053,70 @@ def test_spotify_genero_o_artista():
     assert _artista_o_lista(sp, "BruC", "ES")[0]["name"] == "Bru-C"
     assert _artista_o_lista(sp, "Dire Straits", "ES")[1] == "artist"
     assert _artista_o_lista(sp, "música triste", "ES")[1] == "playlist"  # ningún artista se parece
+
+
+def test_spotify_a_fondo(asistente, monkeypatch):
+    from jarvis.skills import multimedia as mm
+
+    cancion = {"id": "t1", "uri": "spotify:track:t1", "name": "Wonderwall", "duration_ms": 240000,
+               "artists": [{"id": "a1", "name": "Oasis", "uri": "spotify:artist:a1"}],
+               "album": {"name": "Morning Glory", "uri": "spotify:album:m1", "release_date": "1995-10-02"},
+               "external_urls": {"spotify": "https://open.spotify.com/track/t1"}}
+
+    class SP:
+        llamadas = []
+
+        def __getattr__(self, nombre):
+            respuestas = {
+                "current_playback": {"item": cancion, "is_playing": True, "progress_ms": 60000},
+                "devices": {"devices": [{"id": "pc", "name": "L-DRODRIGUEZ", "type": "Computer", "is_active": True, "volume_percent": 60},
+                                        {"id": "m", "name": "Pixel de Dani", "type": "Smartphone", "is_active": False}]},
+                "current_user_saved_tracks_contains": [True],
+                "search": {"tracks": {"items": [cancion]}, "playlists": {"items": [None, {"name": "Oasis radio", "uri": "spotify:playlist:r"}]}},
+                "artist_top_tracks": {"tracks": [{"uri": "spotify:track:x"}]},
+                "current_user_playlists": {"items": [{"id": "g", "name": "Gimnasio 💪", "uri": "spotify:playlist:g"}], "next": None},
+                "current_user_saved_tracks": {"items": [{"track": {"uri": "spotify:track:s1"}}]},
+                "current_user_top_tracks": {"items": [{"uri": "spotify:track:top", "name": "Song 2", "artists": [{"name": "Blur"}]}]},
+                "current_user_top_artists": {"items": [{"name": "Oasis"}, {"name": "Blur"}]},
+                "current_user_recently_played": {"items": [{"track": {"name": "Song 2", "artists": [{"name": "Blur"}]}}]},
+                "current_user": {"id": "dani"},
+                "user_playlist_create": {"id": "v", "name": "Viaje"},
+            }
+
+            def llamada(*a, **k):
+                SP.llamadas.append((nombre, a, k))
+                if nombre == "recommendations":
+                    raise Exception("403 recomendaciones cerradas")
+                return respuestas.get(nombre)
+            return llamada
+
+    sp = SP()
+    monkeypatch.setattr(mm, "_spotify", lambda ctx: sp)
+    monkeypatch.setattr(mm, "configurado", lambda: True)
+    monkeypatch.setattr(asistente.plataforma, "portapapeles_escribir", lambda t: None)
+    p = lambda t: asistente.procesar(t, hablar=False)  # noqa: E731
+    hechas = lambda: [c[0] for c in SP.llamadas]  # noqa: E731
+
+    assert p("qué suena") == "Suena «Wonderwall», de Oasis (disco Morning Glory, 1995). Ya está en tus me gusta."
+    assert "Guardada" in p("me gusta esta canción") and "current_user_saved_tracks_add" in hechas()
+    assert p("añade Wonderwall a la cola") == "En la cola: Wonderwall, de Oasis."
+    assert p("pon algo parecido") == "Pongo la lista Oasis radio, parecida a Oasis."
+    assert p("pon el disco entero") == "Pongo el disco Morning Glory."
+    assert p("repite esta canción") == "Repito esta canción." and ("repeat", ("track",), {"device_id": "pc"}) in SP.llamadas
+    assert p("volumen de spotify al 30") == "Spotify al 30 %."
+    assert p("pon mi lista gimnasio") == "Pongo tu lista Gimnasio 💪."
+    assert p("pon la lista gimnasio") == "Reproduciendo la lista Gimnasio 💪."  # primero tus listas
+    assert p("pon mis favoritas del mes") == "Pongo tus favoritas de este mes."
+    assert p("crea la lista viaje con esta canción") == "Lista «Viaje» creada con Wonderwall."
+    assert p("pasa la música al móvil") == "La música sigue en Pixel de Dani."
+    assert p("adelanta 30 segundos") == "Al 1:30." and p("empieza la canción de nuevo") == "Desde el principio."
+    assert p("qué es lo que más escucho") == "Lo que más escuchas: Oasis, Blur."
+    assert p("qué canción sonaba antes") == "Antes sonaba «Song 2», de Blur."
+    assert p("sigue a este artista") == "Ahora sigues a Oasis."
+    assert p("pásame el enlace de esta canción").endswith("https://open.spotify.com/track/t1")
+    assert p("para la música en 30 minutos") == "Paro la música dentro de 30 minutos."
+    assert p("cancela el temporizador de música") == "Temporizador de música cancelado."
+
+    SP.llamadas.clear()
+    monkeypatch.setattr(mm, "_spotify", lambda ctx: (_ for _ in ()).throw(RuntimeError("autorizacion pendiente")))
+    assert "autorices" in p("me gusta esta canción")

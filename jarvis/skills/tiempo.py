@@ -45,6 +45,11 @@ def temporizador(ctx, duracion: str, etiqueta: str = ""):
     categoria="tiempo", prioridad=85,
 )
 def cancelar_temporizador(ctx, etiqueta: str = ""):
+    from ..core.comandos import normalizar
+
+    if normalizar(etiqueta) in {"sueno", "musica", "spotify", "la musica"} and ctx.servicios.get("spotify_sueno"):
+        ctx.servicios.pop("spotify_sueno").set()
+        return "Temporizador de música cancelado."
     n = _planificador(ctx).cancelar_temporizadores(etiqueta or None)
     return f"{n} temporizador{'es' if n != 1 else ''} cancelado{'s' if n != 1 else ''}." if n else "No hay temporizadores activos."
 
