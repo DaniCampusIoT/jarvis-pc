@@ -140,6 +140,7 @@ class EntradaVoz:
         self.sr = int(self.aj.get("voz.sample_rate", 16000))
         self.disponible = False
         self.wake_disponible = False
+        self.dictado: Callable[[str], None] | None = None  # modo dictado: recibe cada frase (o "" si silencio)
 
     # ── carga de modelos ──────────────────────────────────────────
     def _cargar_whisper(self, dispositivo: str) -> None:
@@ -282,6 +283,22 @@ class EntradaVoz:
             self.tts.interrumpir()
         self.forzar.set()
 
+    def _paso_dictado(self) -> None:
+        """Modo dictado: cada frase se transcribe y se entrega a ``self.dictado`` (sin palabra de activación)."""
+        destino = self.dictado
+        self.tts.esperar(timeout=10)
+        self.escuchando.set()
+        try:
+            texto = self._grabar_y_transcribir(espera=8.0, maximo=float(self.aj.get("dictado.max_segundos_frase", 30)))
+        finally:
+            self.escuchando.clear()
+        if destino is not None:
+            try:
+                destino(texto)
+            except Exception:
+                logging.exception("Dictado")
+                self.dictado = None
+
     def cerrar_seguimiento(self) -> None:
         self.seguimiento_hasta = 0.0
 
@@ -320,6 +337,9 @@ class EntradaVoz:
                     callback=self._callback,
                 ):
                     while not self._parar.is_set():
+                        if self.dictado is not None:
+                            self._paso_dictado()
+                            continue
                         origen = self._esperar_activacion()
                         if origen is None:
                             continue
@@ -406,13 +426,13 @@ class EntradaVoz:
                 logging.debug("Vosk oyó: %s", texto)
         return None
 
-    def _grabar(self, espera_inicio: float = 5.0) -> list[bytes]:
+    def _grabar(self, espera_inicio: float = 5.0, maximo: float | None = None) -> list[bytes]:
         """Graba hasta un silencio. Si nadie empieza a hablar en ``espera_inicio`` s, devuelve []."""
         import numpy as np
 
         umbral = float(self.aj.get("voz.umbral_silencio_rms", 300))
         silencio = float(self.aj.get("voz.segundos_silencio", 1.2))
-        maximo = float(self.aj.get("voz.max_segundos_orden", 10))
+        maximo = maximo or float(self.aj.get("voz.max_segundos_orden", 10))
         bloques: list[bytes] = []
         voz = False
         inicio = ultimo = empezo = time.monotonic()
@@ -466,8 +486,8 @@ class EntradaVoz:
             audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio).astype(np.float32)
         return audio
 
-    def _grabar_y_transcribir(self, espera: float = 5.0) -> str:
-        bloques = self._grabar(espera)
+    def _grabar_y_transcribir(self, espera: float = 5.0, maximo: float | None = None) -> str:
+        bloques = self._grabar(espera, maximo)
         if not bloques:
             return ""
         ruta = self._guardar_wav(bloques, self.aj.ruta("logs") / "ultima_orden.wav")
