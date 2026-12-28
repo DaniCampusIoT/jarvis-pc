@@ -284,6 +284,17 @@ class EntradaVoz:
             self.tts.interrumpir()
         self.forzar.set()
 
+    def _es_eco(self, texto: str) -> bool:
+        """¿Es lo que el micrófono ha oído de los altavoces (Jarvis diciendo «Jarvis…»)? Hasta 3 s después de hablar."""
+        from ..core.comandos import normalizar
+
+        frase = getattr(self.tts, "ultima_frase", "") or ""
+        hablando = self.tts.hablando.is_set() or time.monotonic() - getattr(self.tts, "fin_habla", 0.0) < 3
+        if not frase or not hablando:
+            return False
+        dicho, oido = set(normalizar(frase).split()), normalizar(texto).split()
+        return len(oido) >= 2 and sum(p in dicho for p in oido) / len(oido) >= 0.6
+
     def transcribir_archivo(self, ruta) -> str:
         """Transcribe un audio (p. ej. una nota de voz de Telegram, .ogg) con el mismo Whisper. Necesita ffmpeg."""
         import subprocess
@@ -435,6 +446,10 @@ class EntradaVoz:
                 texto = json.loads(reconocedor.PartialResult()).get("partial", "")
                 final = False
             if texto and es_activacion(texto, palabras, 0.85 if hablaba else 0.75):
+                if self._es_eco(texto):
+                    logging.debug("Ignoro mi propia voz: %s", texto)
+                    reconocedor.Reset()
+                    continue
                 logging.info("Activación detectada: %s%s", texto, " — interrumpe" if hablaba else "")
                 if hablaba or self.tts.ocupada:
                     self.tts.interrumpir()

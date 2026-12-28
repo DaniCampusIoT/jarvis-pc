@@ -1997,3 +1997,33 @@ def test_varias_ordenes_en_una_frase(asistente, monkeypatch):
     asistente.procesar("escribe hola y adiós", hablar=False)
     assert [h[0] for h in hechas] == ["dictar"]  # «adiós» solo no es una orden aparte
     assert asistente._dividir("recuérdame comprar pan y leche") is None
+
+
+def test_spotify_sin_configurar_no_bloquea(asistente, monkeypatch):
+    abiertas = []
+    monkeypatch.setattr(asistente.plataforma, "abrir_url", lambda u: abiertas.append(u))
+    for v in ("SPOTIPY_CLIENT_ID", "SPOTIPY_CLIENT_SECRET"):
+        monkeypatch.setenv(v, "pega_tu_client_id_aqui")
+    monkeypatch.setenv("SPOTIPY_REDIRECT_URI", "http://127.0.0.1:8888/callback")
+    respuesta = asistente.procesar("pon algo de chillout", hablar=False)
+    assert "búsqueda de chillout" in respuesta and abiertas == ["spotify:search:chillout"]
+
+
+def test_no_se_activa_con_su_propia_voz():
+    import threading
+    import time
+
+    from jarvis.io.voz_entrada import EntradaVoz
+
+    e = EntradaVoz.__new__(EntradaVoz)
+
+    class T:
+        hablando = threading.Event()
+        ultima_frase = "Hola, soy Jarvis. Di «Jarvis» cuando me necesites."
+        fin_habla = time.monotonic()
+
+    e.tts = T()
+    assert e._es_eco("de jarvis cuando me necesi")
+    assert not e._es_eco("jarvis qué hora es")
+    T.fin_habla = time.monotonic() - 10
+    assert not e._es_eco("de jarvis cuando me necesi")

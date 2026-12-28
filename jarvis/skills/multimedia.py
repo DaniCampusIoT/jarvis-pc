@@ -28,18 +28,32 @@ def control_multimedia(ctx, accion: str):
 
 
 def _spotify(ctx):
+    valores = [os.getenv(v, "") for v in ("SPOTIPY_CLIENT_ID", "SPOTIPY_CLIENT_SECRET", "SPOTIPY_REDIRECT_URI")]
+    if not all(valores) or any(re.search(r"pega_|_aqui|^tu_|xxxx", v, re.I) for v in valores):
+        raise RuntimeError("Faltan las credenciales de Spotify en el archivo .env.")
     import spotipy
     from spotipy.oauth2 import SpotifyOAuth
 
-    if not all(os.getenv(v) for v in ("SPOTIPY_CLIENT_ID", "SPOTIPY_CLIENT_SECRET", "SPOTIPY_REDIRECT_URI")):
-        raise RuntimeError("Faltan las credenciales de Spotify en el archivo .env.")
-    return spotipy.Spotify(
-        auth_manager=SpotifyOAuth(
-            scope="user-read-playback-state user-modify-playback-state",
-            cache_path=str(ctx.aj.ruta("datos") / ".spotify_cache"),
-            open_browser=True,
-        )
-    )
+    cache = ctx.aj.ruta("datos") / ".spotify_cache"
+    auth = SpotifyOAuth(scope="user-read-playback-state user-modify-playback-state", cache_path=str(cache), open_browser=True)
+    if not cache.exists():
+        # La primera autorización espera al navegador: nunca en el hilo que atiende (Telegram, voz) para no bloquearlo.
+        import threading
+
+        if not getattr(_spotify, "_autorizando", False):
+            _spotify._autorizando = True
+
+            def autorizar():
+                try:
+                    auth.get_access_token(as_dict=False)
+                except Exception as error:
+                    logging.warning("Autorización de Spotify sin completar: %s", error)
+                finally:
+                    _spotify._autorizando = False
+
+            threading.Thread(target=autorizar, name="spotify-auth", daemon=True).start()
+        raise RuntimeError("autorizacion pendiente")
+    return spotipy.Spotify(auth_manager=auth)
 
 
 @comando(
@@ -77,6 +91,9 @@ def spotify(ctx, consulta: str, tipo: str = ""):
         sp.start_playback(device_id=activo["id"], context_uri=item["uri"])
         return f"Reproduciendo {item['name']}."
     except RuntimeError as error:
+        if "autorizacion pendiente" in str(error):
+            return ("Te he abierto el navegador para que autorices a Jarvis en Spotify (solo la primera vez). "
+                    "Cuando aceptes, vuelve a pedírmelo.")
         if "credenciales" not in str(error):
             raise
         ctx.plataforma.abrir_url("spotify:search:" + urllib.parse.quote(consulta))
