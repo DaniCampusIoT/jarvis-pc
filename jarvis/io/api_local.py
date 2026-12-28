@@ -162,6 +162,7 @@ def datos_panel(asistente, ruta: str, params: dict) -> dict:
         return {"destino": asistente.aj.get("copias.destino", ""), "carpetas": [n for n, _ in m.carpetas_copia()],
                 "copia_en_curso": m.copia_en_curso, "ultima_copia": m.estado.get("ultima_copia"),
                 "actualizaciones": m.estado.get("actualizaciones"),
+                "actualizando": m.actualizando, "ultima_actualizacion": m.estado.get("ultima_actualizacion"),
                 "discos_llenos": [{"punto": p, "pct": pct, "libre": libre} for p, pct, libre in m.discos_llenos()]}
     if ruta == "/api/resumen":
         from ..skills.resumen import datos_resumen
@@ -254,6 +255,11 @@ def accion_panel(asistente, ruta: str, cuerpo: dict) -> dict:
             return {"respuesta": "Copia en marcha. Te aviso al terminar." if m.lanzar_copia() else "Ya hay una copia en marcha."}
         if ruta == "/api/mantenimiento/actualizaciones":
             return {"pendientes": m.comprobar_actualizaciones()}
+        if ruta == "/api/mantenimiento/actualizar":  # el clic en el panel es la confirmación
+            lanzada, texto = m.lanzar_actualizacion(lambda t: asistente.notificar(t, titulo="Actualizaciones"))
+            if not lanzada:
+                raise ValueError(texto)
+            return {"respuesta": texto}
         liberado = limpiar(candidatos_limpieza(int(asistente.aj.get("mantenimiento.dias_temporales", 7))))
         return {"respuesta": f"He liberado {tamano(liberado)}."}
     from ..skills.encargos import gestor
@@ -376,7 +382,8 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 n = asistente.memoria.borrar_atajo(str(cuerpo.get("frase", "")))
                 return self._responder(200, {"respuesta": "Atajo olvidado." if n else "No existía."})
             if self.path in ("/api/correo/accion", "/api/correo/responder", "/api/encargo", "/api/encargo/cancelar", "/api/encargo/abrir",
-                             "/api/mantenimiento/copia", "/api/mantenimiento/actualizaciones", "/api/mantenimiento/limpiar", "/api/ia"):
+                             "/api/mantenimiento/copia", "/api/mantenimiento/actualizaciones", "/api/mantenimiento/actualizar",
+                             "/api/mantenimiento/limpiar", "/api/ia"):
                 try:
                     return self._responder(200, accion_panel(asistente, self.path, cuerpo))
                 except (KeyError, ValueError) as error:

@@ -245,6 +245,37 @@ def actualizaciones() -> dict[str, list[str]]:
     return salida
 
 
+def pasos_actualizar(pendientes: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+    """Órdenes para instalar lo pendiente. Las de administrador las autoriza el sistema con su propia ventana
+    de contraseña (polkit): Jarvis nunca ve ni guarda la contraseña."""
+    pasos: list[tuple[str, list[str]]] = []
+    if sys.platform == "win32":
+        if shutil.which("winget"):
+            pasos.append(("winget", ["winget", "upgrade", "--all", "--silent", "--accept-package-agreements",
+                                     "--accept-source-agreements"]))
+        return pasos
+    if pendientes.get("apt"):
+        if shutil.which("pkcon"):  # PackageKit, lo mismo que usa el centro de software
+            pasos.append(("apt", ["pkcon", "update", "-y"]))
+        elif shutil.which("pkexec"):
+            pasos.append(("apt", ["pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y",
+                                  "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"]))
+    if pendientes.get("snap") and shutil.which("snap"):
+        pasos.append(("snap", ["snap", "refresh"]))
+    if pendientes.get("flatpak") and shutil.which("flatpak"):
+        pasos.append(("flatpak", ["flatpak", "update", "-y", "--noninteractive"]))
+    return pasos
+
+
+def _resultado_paso(gestor: str, codigo: int, salida: str) -> str:
+    if codigo == 0 or (gestor == "apt" and codigo == 5):  # pkcon 5 = no había nada que hacer
+        return "ok"
+    if codigo in (126, 127) or "not authorized" in salida.lower() or "dismissed" in salida.lower():
+        return "cancelado: no se autorizó con la contraseña"
+    ultima = next((ln.strip() for ln in reversed(salida.splitlines()) if ln.strip()), "")
+    return f"error ({codigo}): {ultima[:160]}" if ultima else f"error ({codigo})"
+
+
 # ─────────────────────────────────────────────────────────────────
 #  Servicio
 # ─────────────────────────────────────────────────────────────────
@@ -257,6 +288,8 @@ class Mantenimiento:
         self.estado: dict = self._cargar()
         self._copiando = threading.Lock()
         self.copia_en_curso = False
+        self._actualizando = threading.Lock()
+        self.actualizando: dict | None = None  # {"inicio", "paso"} mientras instala
         self._parar = threading.Event()
 
     def _cargar(self) -> dict:
@@ -398,6 +431,51 @@ class Mantenimiento:
                                           "pendientes": {k: v[:200] for k, v in pendientes.items()}}
         self._guardar()
         return pendientes
+
+    def lanzar_actualizacion(self, al_terminar=None) -> tuple[bool, str]:
+        """Instala en segundo plano lo pendiente. (lanzada, mensaje)."""
+        if not self._actualizando.acquire(blocking=False):
+            return False, "Ya estoy instalando actualizaciones."
+        pendientes = (self.estado.get("actualizaciones") or {}).get("pendientes") or self.comprobar_actualizaciones()
+        pasos = pasos_actualizar(pendientes)
+        if not pasos:
+            self._actualizando.release()
+            if pendientes.get("apt"):
+                return False, "No encuentro cómo pedir permiso de administrador aquí: abre una terminal y escribe sudo apt upgrade."
+            return False, "No hay nada que pueda actualizar."
+        self.actualizando = {"inicio": datetime.now().isoformat(timespec="seconds"), "paso": pasos[0][0]}
+
+        def tarea():
+            resultados: dict[str, str] = {}
+            try:
+                for gestor, cmd in pasos:
+                    self.actualizando["paso"] = gestor
+                    logging.info("Actualizando %s: %s", gestor, " ".join(cmd))
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3 * 3600)
+                        resultados[gestor] = _resultado_paso(gestor, r.returncode, (r.stdout or "") + (r.stderr or ""))
+                    except (OSError, subprocess.TimeoutExpired) as error:
+                        resultados[gestor] = f"error: {error}"
+                    logging.info("Actualización %s: %s", gestor, resultados[gestor])
+                quedan = sum(len(v) for v in self.comprobar_actualizaciones().values())
+                self.estado["ultima_actualizacion"] = {"fecha": datetime.now().isoformat(timespec="seconds"),
+                                                       "resultados": resultados, "quedan": quedan}
+                self._guardar()
+                bien = [g for g, r in resultados.items() if r == "ok"]
+                mal = {g: r for g, r in resultados.items() if r != "ok"}
+                texto = ("Actualizaciones instaladas" + (f" ({', '.join(bien)})" if bien else "") + "." if not mal else
+                         "Actualizaciones: " + "; ".join([f"{g} bien" for g in bien] + [f"{g} {r}" for g, r in mal.items()]) + ".")
+                if quedan:
+                    texto += f" Quedan {quedan} pendientes (Ubuntu suelta algunas poco a poco o necesitan reiniciar)."
+                (al_terminar or self.asistente.notificar)(texto)
+            finally:
+                self.actualizando = None
+                self._actualizando.release()
+
+        threading.Thread(target=tarea, name="actualizar", daemon=True).start()
+        nombres = ", ".join(g for g, _ in pasos)
+        aviso = " Si el sistema te pide la contraseña en una ventana, es para eso." if any(g in {"apt", "snap"} for g, _ in pasos) else ""
+        return True, f"Instalando actualizaciones ({nombres}) en segundo plano. Te aviso al terminar.{aviso}"
 
     def informe(self) -> str:
         partes = []

@@ -233,7 +233,7 @@ python -m jarvis --navegador
 Pon en `copias.destino` tu disco externo, una carpeta de Google Drive/OneDrive o un remoto de
 rclone y Jarvis hará una copia incremental cada noche (o al pedir "haz una copia de seguridad").
 "¿Cuándo fue la última copia?", "limpia el PC" / "libera espacio" (dice cuánto y pide permiso),
-"¿hay actualizaciones?", "actualiza todo" (winget o Flatpak; apt necesita tu contraseña) y
+"¿hay actualizaciones?", "actualiza todo" o el botón **Actualizar** del panel (apt vía PackageKit, snap, Flatpak o winget; para apt y snap el sistema te pide la contraseña en su propia ventana, Jarvis no la ve) y
 "revisa el PC". Avisa si un disco pasa del 90 % y los lunes te da un informe del equipo. Todo
 también en la pestaña Sistema del panel.
 
