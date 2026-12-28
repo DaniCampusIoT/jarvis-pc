@@ -2027,3 +2027,29 @@ def test_no_se_activa_con_su_propia_voz():
     assert not e._es_eco("jarvis qué hora es")
     T.fin_habla = time.monotonic() - 10
     assert not e._es_eco("de jarvis cuando me necesi")
+
+
+def test_spotify_genero_o_artista():
+    from jarvis.skills.multimedia import _artista_o_lista
+
+    class SP:
+        def __init__(self):
+            self.busquedas = []
+
+        def search(self, q, type, limit, market):
+            self.busquedas.append((q, type))
+            if type == "playlist":
+                return {"playlists": {"items": [None, {"name": f"{q} mix", "uri": "spotify:playlist:1"}]}}
+            artistas = {"bru c": [{"name": "Chase & Status", "popularity": 80}],
+                        "bruc": [{"name": "Bru-C", "popularity": 60}, {"name": "Bruce", "popularity": 70}],
+                        "dire straits": [{"name": "Dire Straits", "popularity": 75}]}
+            return {"artists": {"items": artistas.get(q.lower(), [{"name": "ATB", "popularity": 70}])}}
+
+    sp = SP()
+    assert _artista_o_lista(sp, "chillout", "ES") == ({"name": "chillout mix", "uri": "spotify:playlist:1"}, "playlist")
+    assert sp.busquedas == [("chillout", "playlist")]  # un género no busca artistas
+    assert _artista_o_lista(sp, "drum and base", "ES")[0]["name"] == "drum and bass mix"
+    assert _artista_o_lista(sp, "bru c", "ES") == ({"name": "Bru-C", "popularity": 60}, "artist")
+    assert _artista_o_lista(sp, "BruC", "ES")[0]["name"] == "Bru-C"
+    assert _artista_o_lista(sp, "Dire Straits", "ES")[1] == "artist"
+    assert _artista_o_lista(sp, "música triste", "ES")[1] == "playlist"  # ningún artista se parece

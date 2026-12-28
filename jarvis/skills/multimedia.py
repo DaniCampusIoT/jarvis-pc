@@ -56,6 +56,39 @@ def _spotify(ctx):
     return spotipy.Spotify(auth_manager=auth)
 
 
+GENEROS = {"chill", "chillout", "chill out", "lofi", "lo fi", "jazz", "techno", "house", "deep house", "drum and bass", "dnb",
+           "rock", "pop", "clasica", "musica clasica", "ambient", "reggaeton", "salsa", "flamenco", "rap", "hip hop", "trap",
+           "indie", "metal", "blues", "funk", "soul", "edm", "dubstep", "trance", "relax", "relajante", "para estudiar",
+           "para concentrarme", "para dormir", "para correr", "para entrenar", "ochenta", "los 80", "los 90", "bachata", "jungle"}
+_CORRIGE = {"drum and base": "drum and bass", "drum n bass": "drum and bass", "drum & bass": "drum and bass", "chilout": "chillout"}
+
+
+def _compacto(texto: str) -> str:
+    from ..core.comandos import normalizar
+
+    return re.sub(r"[^a-z0-9]", "", normalizar(texto))
+
+
+def _artista_o_lista(sp, consulta: str, mercado: str):
+    """«algo de X»: si X es un género o ningún artista se parece de verdad, una lista; si no, el artista que más se parece."""
+    import difflib
+
+    from ..core.comandos import normalizar
+
+    q = _CORRIGE.get(normalizar(consulta), consulta)
+    if normalizar(q) not in GENEROS:
+        objetivo, candidatos = _compacto(q), []
+        for variante in dict.fromkeys([q, objetivo]):
+            candidatos += sp.search(q=variante, type="artist", limit=8, market=mercado).get("artists", {}).get("items", [])
+        puntuados = [(difflib.SequenceMatcher(None, objetivo, _compacto(a["name"])).ratio(), a) for a in candidatos if a]
+        if puntuados:
+            nota, artista = max(puntuados, key=lambda x: (x[0], x[1].get("popularity", 0)))
+            if nota >= 0.85:
+                return artista, "artist"
+    listas = sp.search(q=q, type="playlist", limit=5, market=mercado).get("playlists", {}).get("items", [])
+    return next((x for x in listas if x), None), "playlist"
+
+
 @comando(
     "spotify", "Busca y reproduce en Spotify una canción, artista, álbum o playlist.",
     parametros={
@@ -74,11 +107,14 @@ def spotify(ctx, consulta: str, tipo: str = ""):
     tipo = {"lista": "playlist", "musica de": "artist", "algo de": "artist", "canciones de": "artist"}.get(tipo, tipo or "track")
     try:
         sp = _spotify(ctx)
-        res = sp.search(q=consulta, type=tipo, limit=1, market=ctx.aj.get("spotify.mercado", "ES"))
-        items = res.get(f"{tipo}s", {}).get("items", [])
-        if not items:
+        mercado = ctx.aj.get("spotify.mercado", "ES")
+        if tipo == "artist":
+            item, tipo = _artista_o_lista(sp, consulta, mercado)
+        else:
+            res = sp.search(q=consulta, type=tipo, limit=5, market=mercado)
+            item = next((i for i in res.get(f"{tipo}s", {}).get("items", []) if i), None)
+        if item is None:
             return f"No he encontrado {consulta} en Spotify."
-        item = items[0]
         dispositivos = sp.devices().get("devices", [])
         activo = next((d for d in dispositivos if d["is_active"]), dispositivos[0] if dispositivos else None)
         if activo is None:
@@ -89,7 +125,7 @@ def spotify(ctx, consulta: str, tipo: str = ""):
             autores = ", ".join(a["name"] for a in item["artists"])
             return f"Reproduciendo {item['name']}, de {autores}."
         sp.start_playback(device_id=activo["id"], context_uri=item["uri"])
-        return f"Reproduciendo {item['name']}."
+        return f"Reproduciendo la lista {item['name']}." if tipo == "playlist" else f"Reproduciendo {item['name']}."
     except RuntimeError as error:
         if "autorizacion pendiente" in str(error):
             return ("Te he abierto el navegador para que autorices a Jarvis en Spotify (solo la primera vez). "
