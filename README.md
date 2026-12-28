@@ -169,7 +169,11 @@ hay red, prueba el siguiente; tres fallos seguidos lo apartan cinco minutos.
 - "Modo local" / "modo privado" (nada sale del PC), "modo automático", "modo rápido", "modo potente".
 - "Pon el modelo local primero": las órdenes cortas las atiende antes Ollama (gratis y privado) y
   la nube queda de respaldo; lo difícil sigue yendo a Claude Opus. "Quita el modelo local primero"
-  lo deshace.
+  lo deshace. Con esa opción también lee las capturas ("¿qué pone aquí?") con el modelo de visión
+  local (`ia.ollama_modelo_vision`, por ejemplo `qwen2.5vl:7b`) si está instalado.
+- El modelo local se carga en la GPU al arrancar Jarvis y se queda cargado (`ia.ollama_mantener: -1`),
+  así la primera orden tras un rato no espera a que Ollama lo recargue. En modo juego se suelta de la
+  GPU y vuelve al salir (`ia.liberar_gpu_en_juego`).
 - "Activa la privacidad estricta": correo, documentos y contactos solo los ve el modelo local, y a
   los de la nube no les llegan esas herramientas ni tus recuerdos.
 - "¿Qué modelos tienes?", "¿cuánto llevo gastado en IA?". Con `ia.presupuesto_mensual_usd` te avisa

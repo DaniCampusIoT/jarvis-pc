@@ -86,6 +86,9 @@ class Asistente:
             if con_ia
             else Agente(self.aj, [], self._contexto_ia)
         )
+        if con_ia:
+            self.agente.precargar()  # el modelo local a la GPU ya, no en la primera orden
+            self.al_cambiar_situacion.append(lambda situacion: self.agente.al_cambiar_situacion(situacion))
 
     # ── salida ────────────────────────────────────────────────────
     def decir(self, texto: str, hablar: bool = True) -> None:

@@ -1360,3 +1360,92 @@ def test_whisper_pasa_al_procesador_si_falla_la_gpu(asistente):
     v._a_float32 = lambda bloques: np.zeros(12800, dtype=np.float32)
     assert v._grabar_y_transcribir() == "pon música"
     assert cargas == [("cuda", "int8"), ("cpu", "int8")] and v.dispositivo_whisper == "cpu"
+
+
+class _OllamaFalso:
+    """Servidor HTTP mínimo con la API de Ollama; apunta lo que recibe."""
+
+    def __init__(self, instalados):
+        import http.server
+        import threading as th
+
+        self.peticiones = []
+        yo = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _json(self, datos):
+                cuerpo = json.dumps(datos).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(cuerpo)))
+                self.end_headers()
+                self.wfile.write(cuerpo)
+
+            def do_GET(self):
+                self._json({"models": [{"name": n} for n in instalados]})
+
+            def do_POST(self):
+                c = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                yo.peticiones.append(c)
+                texto = "veo una hoja de cálculo" if any(m.get("images") for m in c["messages"]) else "hola"
+                self._json({"message": {"role": "assistant", "content": texto}, "prompt_eval_count": 5, "eval_count": 3})
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        th.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def esperar(self, n):
+        import time as t
+        for _ in range(100):
+            if len(self.peticiones) >= n:
+                return
+            t.sleep(0.02)
+
+
+def test_ollama_siempre_cargado_y_modo_juego(asistente):
+    from jarvis.ia.agente import AgenteOllama
+
+    srv = _OllamaFalso(["qwen2.5:14b", "qwen2.5vl:7b"])
+    asistente.aj.datos["ia"].update(ollama_url=srv.url, ollama_modelo="qwen2.5:14b", ollama_modelo_vision="qwen2.5vl:7b")
+    a = AgenteOllama(asistente.aj, [], lambda t: {})
+    assert a.disponible and a.tiene_vision
+    a.precargar()
+    srv.esperar(1)
+    assert srv.peticiones[-1] == {"model": "qwen2.5:14b", "messages": [], "stream": False, "keep_alive": -1}
+    assert a.completar("hola") == "hola" and srv.peticiones[-1]["keep_alive"] == -1
+    a.al_cambiar_situacion("juego")  # modo juego: fuera de la GPU los dos modelos
+    srv.esperar(4)
+    assert {(p["model"], p["keep_alive"]) for p in srv.peticiones[-2:]} == {("qwen2.5:14b", 0), ("qwen2.5vl:7b", 0)}
+    a.completar("hola")
+    assert srv.peticiones[-1]["keep_alive"] == "5m"  # usarlo jugando no lo deja fijo en la GPU
+    a.al_cambiar_situacion("normal")
+    srv.esperar(6)
+    assert srv.peticiones[-1]["keep_alive"] == -1 and not a.liberado
+    sin_vision = AgenteOllama(asistente.aj, [], lambda t: {}, opciones={"modelo_vision": "llava"})
+    assert not sin_vision.tiene_vision
+    srv.srv.shutdown()
+
+
+def test_vision_local_primero(asistente, monkeypatch, tmp_path):
+    srv = _OllamaFalso(["qwen2.5:14b", "qwen2.5vl:7b"])
+    o = _orquestador(asistente, monkeypatch, modelos=[
+        {"nombre": "nube", "proveedor": "falso", "roles": ["rapido", "vision"], "precio": [1, 1]},
+        {"nombre": "local", "proveedor": "ollama", "url": srv.url, "modelo": "qwen2.5:14b", "modelo_vision": "qwen2.5vl:7b",
+         "roles": ["local", "rapido", "vision"], "local": True},
+    ])
+    o.modelos[0].agente.ver_imagen = lambda ruta, pregunta: "lo vio la nube"
+    captura = tmp_path / "pantalla.png"
+    captura.write_bytes(b"\x89PNG falso")
+    assert o.ver_imagen(captura, "qué pone") == "lo vio la nube"
+    o.contador.fijar("local_primero", True)
+    assert o.ver_imagen(captura, "qué pone") == "veo una hoja de cálculo"
+    assert srv.peticiones[-1]["model"] in {"qwen2.5vl:7b", "qwen2.5:14b"}  # visión, y luego vuelve a cargar el de texto
+    # Sin su modelo de visión instalado, el local no cuenta para imágenes (y en privado lo dice).
+    o.modelos[1].agente.instalados = {"qwen2.5:14b"}
+    assert o.ver_imagen(captura, "qué pone") == "lo vio la nube" and o.modelos[1].fallos == 0
+    o.contador.fijar_privacidad(True)
+    assert "ollama pull" in o.ver_imagen(captura, "qué pone")
+    srv.srv.shutdown()
