@@ -59,6 +59,26 @@ def privacidad_ia(ctx, accion: str):
 
 
 @comando(
+    "local_primero", "Pone el modelo local (Ollama) primero para las órdenes cortas, o lo quita.",
+    parametros={"accion": {"type": "string", "enum": ["pon", "quita"]}},
+    patrones=[r"(?P<accion>pon|usa|quita|deja de usar|no uses) (el )?(modelo |la ia )?local (primero|por delante|delante|"
+              r"para (las )?ordenes( cortas)?)"],
+    categoria="ia", para_ia=False, ejemplos=["pon el modelo local primero"], prioridad=75,
+)
+def local_primero(ctx, accion: str):
+    o = _orquestador(ctx)
+    if o is None:
+        return _SIN_AUTO
+    poner = accion in {"pon", "usa"}
+    o.contador.fijar("local_primero", poner)
+    if not poner:
+        return "Hecho: las órdenes cortas vuelven a ir primero a los modelos de la nube."
+    aviso = "" if o.cadena(["local"], solo_local=True) else " Ahora mismo Ollama no responde, así que usaré la nube hasta que lo arranques."
+    return ("Hecho: las órdenes cortas las atiende primero tu modelo local; si no puede, la nube, y lo difícil sigue "
+            "yendo a Claude Opus." + aviso)
+
+
+@comando(
     "estado_ia", "Dice qué modelos de IA hay, cuáles están listos y en qué modo está Jarvis.",
     patrones=[r"(que|cuales) (modelos?|ias?)( de ia)? (tienes|estas usando|usas|hay)",
               r"(estado|como esta) (de )?(la )?ia", r"que modo de ia (tienes|usas)"],
@@ -70,7 +90,8 @@ def estado_ia(ctx):
         return f"Uso un solo modelo: {ctx.agente.nombre}." if ctx.agente.disponible else "No tengo IA configurada."
     e = o.estado()
     partes = [f"{m['nombre']} {'listo' if m['listo'] else '(' + m['estado'] + ')'}" for m in e["modelos"]]
-    extra = " Privacidad estricta activada." if e["privacidad_estricta"] else ""
+    extra = (" Privacidad estricta activada." if e["privacidad_estricta"] else "") + (
+        " El modelo local va primero para las órdenes cortas." if e["local_primero"] else "")
     return f"Modo {NOMBRES_MODO[e['modo']]}. Modelos: {'; '.join(partes)}.{extra}"
 
 

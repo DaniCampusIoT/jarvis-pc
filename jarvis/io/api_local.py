@@ -233,6 +233,8 @@ def accion_panel(asistente, ruta: str, cuerpo: dict) -> dict:
         registro = asistente.registro
         if "modo" in cuerpo:
             res = registro.obtener("modo_ia").ejecutar(asistente, modo=str(cuerpo["modo"]))
+        elif "local_primero" in cuerpo:
+            res = registro.obtener("local_primero").ejecutar(asistente, accion="pon" if cuerpo["local_primero"] else "quita")
         elif "privacidad" in cuerpo:
             res = registro.obtener("privacidad_ia").ejecutar(asistente, accion="activa" if cuerpo["privacidad"] else "desactiva")
         else:

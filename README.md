@@ -167,6 +167,9 @@ el rápido puede pasarle una petición al potente si se le queda grande. Si un p
 hay red, prueba el siguiente; tres fallos seguidos lo apartan cinco minutos.
 
 - "Modo local" / "modo privado" (nada sale del PC), "modo automático", "modo rápido", "modo potente".
+- "Pon el modelo local primero": las órdenes cortas las atiende antes Ollama (gratis y privado) y
+  la nube queda de respaldo; lo difícil sigue yendo a Claude Opus. "Quita el modelo local primero"
+  lo deshace.
 - "Activa la privacidad estricta": correo, documentos y contactos solo los ve el modelo local, y a
   los de la nube no les llegan esas herramientas ni tus recuerdos.
 - "¿Qué modelos tienes?", "¿cuánto llevo gastado en IA?". Con `ia.presupuesto_mensual_usd` te avisa

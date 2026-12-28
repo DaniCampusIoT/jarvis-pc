@@ -1309,3 +1309,18 @@ def test_api_panel_ia(asistente, monkeypatch):
     assert d["modelos"][0]["llamadas"] == 1 and d["recientes"][0]["modelo"] == "rapido"
     assert "solo local" in accion_panel(asistente, "/api/ia", {"modo": "local"})["respuesta"]
     assert "activada" in accion_panel(asistente, "/api/ia", {"privacidad": True})["respuesta"] and o.privacidad_estricta
+
+
+def test_local_primero(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch, modelos=[
+        {"nombre": "rapido", "proveedor": "falso", "roles": ["rapido"], "precio": [1, 1]},
+        {"nombre": "potente", "proveedor": "falso", "roles": ["potente"], "precio": [10, 10]},
+        {"nombre": "local", "proveedor": "falso", "roles": ["local", "rapido"], "local": True},
+    ])
+    assert o.responder("qué hora es", lambda n, a: "").modelo == "rapido"
+    assert "primero tu modelo local" in asistente.procesar("pon el modelo local primero")
+    assert o.responder("qué hora es", lambda n, a: "").modelo == "local"
+    assert "consultar_experto" in _ModeloFalso.vistos[-1][2]  # el local puede pasarle lo difícil a Opus
+    assert o.responder("explícame la relatividad", lambda n, a: "").modelo == "potente"
+    assert "local va primero" in asistente.procesar("qué modelos tienes")
+    assert "vuelven" in asistente.procesar("quita el modelo local primero") and not o.local_primero

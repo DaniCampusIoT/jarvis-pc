@@ -39,6 +39,7 @@ ia:
     - {nombre: gemini, proveedor: openai, url: "https://generativelanguage.googleapis.com/v1beta/openai", clave_env: GEMINI_API_KEY, modelo: auto, preferir: flash, roles: [rapido, revisor, ejecutor, vision], precio: [0, 0]}
     - {nombre: claude-opus, proveedor: anthropic, modelo: claude-opus-5-6, esfuerzo: medium, roles: [potente, planificador, vision], precio: [4.0, 20.0]}
     - {nombre: local, proveedor: ollama, roles: [local, rapido, ejecutor], local: true, precio: [0, 0]}
+  local_primero: false         # true: órdenes cortas primero a Ollama (o di "pon el modelo local primero")
   privacidad_estricta: false   # true: correo, documentos y contactos solo los ve el modelo local
   presupuesto_mensual_usd: 0   # 0 = sin límite; al llegar, solo modelos gratuitos o el local
   anthropic_modelo: claude-opus-5-6
