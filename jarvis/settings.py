@@ -73,8 +73,25 @@ DEFAULTS: dict[str, Any] = {
         "silenciar": "<ctrl>+<alt>+m",
     },
     "ia": {
-        # anthropic | ollama | ninguno
-        "proveedor": "anthropic",
+        # auto (varios modelos, ver "modelos") | anthropic | ollama | openai | ninguno
+        "proveedor": "auto",
+        # Modelos del modo auto, por orden de preferencia dentro de cada papel:
+        # rapido, potente, local, vision, revisor, ejecutor, planificador.
+        # precio: dólares por millón de tokens [entrada, salida] (para el gasto).
+        "modelos": [
+            {"nombre": "claude-haiku", "proveedor": "anthropic", "modelo": "claude-haiku-5-5", "esfuerzo": "low",
+             "roles": ["rapido", "ejecutor", "vision"], "precio": [0.10, 0.50]},
+            {"nombre": "gemini", "proveedor": "openai", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+             "clave_env": "GEMINI_API_KEY", "modelo": "auto", "preferir": "flash",
+             "roles": ["rapido", "revisor", "ejecutor", "vision"], "precio": [0, 0]},
+            {"nombre": "claude-opus", "proveedor": "anthropic", "modelo": "claude-opus-5-6", "esfuerzo": "medium",
+             "roles": ["potente", "planificador", "vision"], "precio": [4.0, 20.0]},
+            {"nombre": "local", "proveedor": "ollama", "roles": ["local", "rapido", "ejecutor"], "local": True, "precio": [0, 0]},
+        ],
+        # Lo personal (correo, documentos, contactos...) solo lo ve el modelo local.
+        "privacidad_estricta": False,
+        # Límite de gasto en IA al mes (0 = sin límite). Al llegar, solo modelos gratuitos.
+        "presupuesto_mensual_usd": 0,
         "anthropic_modelo": "claude-opus-5-6",
         # low | medium | high | xhigh | max. "low" da respuestas rápidas
         # para voz; súbelo para tareas complejas.
@@ -162,7 +179,9 @@ DEFAULTS: dict[str, Any] = {
     "navegador": {"ejecutable": ""},
     "vigilancias": {"intervalo_minutos": 60},
     # Modo agente: encargos largos en segundo plano.
-    "encargos": {"max_pasos": 40, "max_busquedas_web": 10, "simultaneos": 2, "carpeta": "", "enviar_por_telegram": True},
+    # multiagente (modo auto): planificador + subtareas en paralelo + revisor.
+    "encargos": {"max_pasos": 40, "max_busquedas_web": 10, "simultaneos": 2, "carpeta": "", "enviar_por_telegram": True,
+                 "multiagente": True, "max_subtareas": 6, "paralelos": 3, "max_pasos_subtarea": 15, "revisar": True},
     # Búsqueda dentro de tus documentos (índice local en data/documentos.db).
     "documentos": {"indexar": True, "carpetas": ["documentos", "escritorio", "descargas"]},
     # Resumen del día al arrancar Jarvis por primera vez cada mañana.

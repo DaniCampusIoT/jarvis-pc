@@ -142,6 +142,13 @@ def datos_panel(asistente, ruta: str, params: dict) -> dict:
 
     from ..skills import google
 
+    if ruta == "/api/ia":
+        from ..ia.orquestador import Orquestador
+
+        agente = asistente.agente
+        if not isinstance(agente, Orquestador):
+            return {"auto": False, "ia": bool(agente.disponible), "nombre": agente.nombre}
+        return {"auto": True, **agente.estado()}
     if ruta.startswith("/api/mantenimiento"):
         from ..core.mantenimiento import candidatos_limpieza
         from ..skills.mantenimiento import servicio
@@ -222,6 +229,17 @@ def accion_panel(asistente, ruta: str, cuerpo: dict) -> dict:
             raise ValueError("texto vacío")
         _, enviar = google.preparar_respuesta(google.sesion(asistente), str(cuerpo["id"]), texto)
         return {"respuesta": enviar()}
+    if ruta == "/api/ia":
+        registro = asistente.registro
+        if "modo" in cuerpo:
+            res = registro.obtener("modo_ia").ejecutar(asistente, modo=str(cuerpo["modo"]))
+        elif "privacidad" in cuerpo:
+            res = registro.obtener("privacidad_ia").ejecutar(asistente, accion="activa" if cuerpo["privacidad"] else "desactiva")
+        else:
+            raise ValueError("Falta modo o privacidad.")
+        if not res.ok:
+            raise ValueError(res.texto)
+        return {"respuesta": res.texto}
     if ruta.startswith("/api/mantenimiento"):
         from ..core.mantenimiento import candidatos_limpieza, limpiar, tamano
         from ..skills.mantenimiento import servicio
@@ -298,7 +316,7 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
             if self.path == "/api/sistema":
                 return self._responder(200, estado_sistema())
             ruta_get, _, query = self.path.partition("?")
-            if ruta_get.startswith(("/api/correo", "/api/agenda", "/api/resumen", "/api/encargos", "/api/mantenimiento")):
+            if ruta_get.startswith(("/api/correo", "/api/agenda", "/api/resumen", "/api/encargos", "/api/mantenimiento", "/api/ia")):
                 from urllib.parse import parse_qs
 
                 params = {k: v[0] for k, v in parse_qs(query).items()}
@@ -356,7 +374,7 @@ def iniciar_api(carpeta_datos: Path, procesar: Callable[[str, str], str], puerto
                 n = asistente.memoria.borrar_atajo(str(cuerpo.get("frase", "")))
                 return self._responder(200, {"respuesta": "Atajo olvidado." if n else "No existía."})
             if self.path in ("/api/correo/accion", "/api/correo/responder", "/api/encargo", "/api/encargo/cancelar", "/api/encargo/abrir",
-                             "/api/mantenimiento/copia", "/api/mantenimiento/actualizaciones", "/api/mantenimiento/limpiar"):
+                             "/api/mantenimiento/copia", "/api/mantenimiento/actualizaciones", "/api/mantenimiento/limpiar", "/api/ia"):
                 try:
                     return self._responder(200, accion_panel(asistente, self.path, cuerpo))
                 except (KeyError, ValueError) as error:

@@ -403,6 +403,26 @@ details.pasos ol { margin: 6px 0 0; padding-left: 18px; font: 12px/1.6 var(--mon
       </div>
     </section>
 
+    <!-- IA -->
+    <section class="vista" id="v-ia" role="tabpanel" aria-label="IA" hidden>
+      <div class="rejilla">
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Cómo elige el modelo</h2><span class="extra" id="ia-extra"></span></div>
+          <div class="cuerpo" style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between">
+            <div class="segmentos" id="ia-modos" role="group" aria-label="Modo de la IA"></div>
+            <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="ia-privacidad"> Privacidad estricta <span class="meta">(lo personal solo lo ve el modelo local)</span></label>
+            <p class="meta" id="ia-explica" style="flex-basis:100%;margin:0"></p>
+          </div></div>
+        <div class="cristal tarjeta c5"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Gasto este mes</h2></div>
+          <div class="cuerpo"><div class="cifra"><span class="valor" id="ia-gasto">–</span><span class="detalle" id="ia-gasto-d">&nbsp;</span></div>
+            <div class="medidores" id="ia-presupuesto" style="margin-top:12px"></div>
+            <div class="medidores" id="ia-por-modelo" style="margin-top:14px"></div></div></div>
+        <div class="cristal tarjeta c7"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Modelos</h2></div>
+          <div class="cuerpo"><table class="tabla"><thead><tr><th>Modelo</th><th>Papeles</th><th>Estado</th><th style="text-align:right">Llamadas</th><th style="text-align:right">Coste</th></tr></thead><tbody id="ia-modelos"></tbody></table></div></div>
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Últimas peticiones</h2></div>
+          <div class="cuerpo"><table class="tabla"><thead><tr><th>Hora</th><th>Petición</th><th>Ruta</th><th>Modelo</th><th style="text-align:right">Tokens</th><th style="text-align:right">Coste</th><th style="text-align:right">Tiempo</th></tr></thead><tbody id="ia-recientes"></tbody></table></div></div>
+      </div>
+    </section>
+
     <!-- Sistema -->
     <section class="vista" id="v-sistema" role="tabpanel" aria-label="Sistema" hidden>
       <div class="rejilla">
@@ -534,6 +554,7 @@ const ICONOS = {
   correo: "M3 6h18v12H3z|M3 7l9 6 9-6",
   agenda: "M4 5h16v15H4z|M4 10h16|M8 3v4|M16 3v4",
   encargos: "M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z",
+  ia: "M9 3v3|M15 3v3|M9 18v3|M15 18v3|M3 9h3|M3 15h3|M18 9h3|M18 15h3|M6 6h12v12H6z|M10 10h4v4h-4z",
 };
 
 /* ── API ──────────────────────────────────────────────────────────────────── */
@@ -570,7 +591,7 @@ const hace = iso => { const s = (Date.now() - new Date(iso)) / 1000; if (s < 60)
 const pct = v => `${Math.round(v)}`;
 
 /* ── Pestañas ─────────────────────────────────────────────────────────────── */
-const PESTANAS = [["inicio", "Inicio"], ["chat", "Chat"], ["correo", "Correo"], ["agenda", "Agenda"], ["encargos", "Encargos"], ["sistema", "Sistema"], ["productividad", "Productividad"], ["costumbres", "Costumbres"], ["rutinas", "Rutinas"], ["utilidades", "Utilidades"], ["historial", "Historial"]];
+const PESTANAS = [["inicio", "Inicio"], ["chat", "Chat"], ["correo", "Correo"], ["agenda", "Agenda"], ["encargos", "Encargos"], ["ia", "IA"], ["sistema", "Sistema"], ["productividad", "Productividad"], ["costumbres", "Costumbres"], ["rutinas", "Rutinas"], ["utilidades", "Utilidades"], ["historial", "Historial"]];
 let activa = localStorage.getItem("jarvis_pestana") || "inicio";
 for (const [id, nombre] of PESTANAS) {
   $("pestanas").append(h("button", { class: "pestana", role: "tab", id: "p-" + id, "aria-controls": "v-" + id, onclick: () => mostrar(id) }, icono(ICONOS[id]), h("span", {}, nombre), id === "productividad" ? h("span", { class: "cuenta", id: "cuenta-prod" }) : id === "correo" ? h("span", { class: "cuenta", id: "cuenta-correo" }) : null));
@@ -585,6 +606,7 @@ function mostrar(id) {
   if (id === "correo") cargarCorreo();
   if (id === "agenda") cargarAgenda();
   if (id === "encargos") cargarEncargos();
+  if (id === "ia") cargarIA();
   if (id === "sistema") cargarMantenimiento();
   pintarChispas();
 }
@@ -1125,6 +1147,66 @@ $("form-encargo").addEventListener("submit", async ev => {
   try { await api("/api/encargo", "POST", { peticion: t }); $("texto-encargo").value = ""; aviso("Encargo en marcha. Te aviso al terminar."); cargarEncargos(); } catch (x) { aviso(x.message, true); }
 });
 setInterval(() => { if (activa === "encargos" && document.visibilityState === "visible") cargarEncargos(); }, 4000);
+
+/* ── IA ───────────────────────────────────────────────────────────────────── */
+const MODOS_IA = [["auto", "Automático", "Órdenes cortas al modelo rápido; lo que pide pensar, al potente. Si uno falla, prueba el siguiente."],
+  ["rapido", "Rápido", "Siempre el modelo rápido y barato."], ["potente", "Potente", "Siempre el modelo potente: mejor, más lento y caro."],
+  ["local", "Solo local", "Nada sale de tu ordenador: solo el modelo de Ollama."]];
+const PAPELES = { rapido: "rápido", potente: "potente", local: "local", vision: "visión", revisor: "revisor", ejecutor: "ejecutor", planificador: "planificador" };
+const dolares = v => v < 0.01 && v > 0 ? "<0,01 $" : v.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " $";
+const miles = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " M" : n >= 1e3 ? Math.round(n / 1e3) + " k" : String(n);
+for (const [id, nombre] of MODOS_IA) $("ia-modos").append(h("button", { "data-modo": id, "aria-pressed": "false", onclick: () => cambiarIA({ modo: id }) }, nombre));
+$("ia-privacidad").onchange = e => cambiarIA({ privacidad: e.target.checked });
+async function cambiarIA(cuerpo) {
+  try { aviso((await api("/api/ia", "POST", cuerpo)).respuesta); } catch (e) { aviso(e.message, true); }
+  cargarIA();
+}
+function medidorIA(nombre, valor, max, texto, clase = "") {
+  return h("div", { class: "medidor " + clase }, h("span", { class: "nombre", title: nombre }, nombre),
+    h("div", { class: "pista" }, h("div", { class: "relleno", style: `width:${max ? Math.min(100, valor / max * 100) : 0}%` })), h("span", { class: "cifra-m" }, texto));
+}
+async function cargarIA() {
+  let d; try { d = await api("/api/ia"); } catch (e) { return; }
+  if (!d.auto) {
+    $("ia-extra").textContent = d.ia ? `Un solo modelo: ${d.nombre}` : "Sin IA configurada";
+    $("ia-explica").textContent = "Para usar varios modelos a la vez pon «proveedor: auto» en la sección ia de config.yaml y reinicia Jarvis.";
+    for (const b of $("ia-modos").children) b.disabled = true; $("ia-privacidad").disabled = true;
+    return;
+  }
+  for (const b of $("ia-modos").children) { b.disabled = false; b.setAttribute("aria-pressed", b.dataset.modo === d.modo); }
+  $("ia-privacidad").disabled = false; $("ia-privacidad").checked = d.privacidad_estricta;
+  $("ia-explica").textContent = MODOS_IA.find(m => m[0] === d.modo)[2];
+  const listos = d.modelos.filter(m => m.listo).length;
+  $("ia-extra").textContent = `${listos} de ${d.modelos.length} modelos listos`;
+  $("ia-gasto").textContent = dolares(d.gasto_mes);
+  $("ia-gasto-d").textContent = `hoy ${dolares(d.gasto_hoy)}`;
+  const pres = $("ia-presupuesto"); pres.replaceChildren();
+  if (d.presupuesto > 0) {
+    const r = d.gasto_mes / d.presupuesto;
+    pres.append(medidorIA("Presupuesto", d.gasto_mes, d.presupuesto, `${Math.round(r * 100)} % de ${dolares(d.presupuesto)}`, r >= 1 ? "critico" : r >= .8 ? "aviso" : ""));
+  } else pres.append(h("p", { class: "meta", style: "margin:0" }, "Sin límite de gasto (ia.presupuesto_mensual_usd en config.yaml)."));
+  const conCoste = d.modelos.filter(m => m.llamadas).sort((a, b) => b.coste - a.coste);
+  const maxCoste = Math.max(...conCoste.map(m => m.coste), 0.0001);
+  $("ia-por-modelo").replaceChildren(...conCoste.map(m => medidorIA(m.nombre, m.coste, maxCoste, `${dolares(m.coste)} · ${miles(m.entrada + m.salida)} tokens`)));
+  if (!conCoste.length) $("ia-por-modelo").append(h("p", { class: "meta", style: "margin:0" }, "Aún no se ha usado este mes."));
+  $("ia-modelos").replaceChildren(...d.modelos.map(m => h("tr", {},
+    h("td", {}, h("b", {}, m.nombre), m.modelo ? h("div", { class: "meta" }, m.modelo) : null),
+    h("td", {}, h("div", { class: "chips" }, ...m.roles.map(r => h("span", { class: "chip" }, PAPELES[r] || r)),
+      m.local ? h("span", { class: "chip" }, "en tu PC") : null, m.gratis && !m.local ? h("span", { class: "chip" }, "gratis") : null)),
+    h("td", {}, h("span", { class: "chip" + (m.listo ? " vivo" : "") }, h("span", { class: "punto" }), m.estado)),
+    h("td", { style: "text-align:right" }, String(m.llamadas)),
+    h("td", { style: "text-align:right;white-space:nowrap" }, dolares(m.coste)))));
+  $("ia-recientes").replaceChildren(...(d.recientes.length ? d.recientes.map(r => h("tr", {},
+    h("td", { class: "meta" }, new Date(r.hora).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })),
+    h("td", { style: "max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: r.peticion }, r.peticion),
+    h("td", { class: "meta" }, r.ruta || r.tipo),
+    h("td", {}, r.ok ? (r.modelo || "–") : h("span", { class: "estado critico" }, r.modelo || "falló")),
+    h("td", { style: "text-align:right" }, miles(r.entrada + r.salida)),
+    h("td", { style: "text-align:right" }, dolares(r.coste)),
+    h("td", { style: "text-align:right" }, (r.ms / 1000).toFixed(1).replace(".", ",") + " s"))) :
+    [h("tr", {}, h("td", { colspan: 7, class: "meta" }, "Todavía no hay peticiones a la IA."))]));
+}
+setInterval(() => { if (activa === "ia" && document.visibilityState === "visible") cargarIA(); }, 10000);
 
 /* ── Mantenimiento ────────────────────────────────────────────────────────── */
 const tam = b => fmtBytes(b);

@@ -28,7 +28,19 @@ atajos:
   silenciar: "<ctrl>+<alt>+m"
 
 ia:
-  proveedor: anthropic         # anthropic | ollama | ninguno
+  proveedor: auto              # auto (varios modelos, abajo) | anthropic | ollama | openai | ninguno
+  # Modo auto: cada modelo con sus papeles (rapido, potente, local, vision, revisor,
+  # ejecutor, planificador). Se prueban en este orden dentro de cada papel; si uno
+  # falla, el siguiente. precio = dólares por millón de tokens [entrada, salida].
+  # Gemini: crea una clave gratis en https://aistudio.google.com/apikey y ponla en
+  # .env como GEMINI_API_KEY=... (la suscripción de la app de Gemini no sirve para esto).
+  modelos:
+    - {nombre: claude-haiku, proveedor: anthropic, modelo: claude-haiku-5-5, esfuerzo: low, roles: [rapido, ejecutor, vision], precio: [0.10, 0.50]}
+    - {nombre: gemini, proveedor: openai, url: "https://generativelanguage.googleapis.com/v1beta/openai", clave_env: GEMINI_API_KEY, modelo: auto, preferir: flash, roles: [rapido, revisor, ejecutor, vision], precio: [0, 0]}
+    - {nombre: claude-opus, proveedor: anthropic, modelo: claude-opus-5-6, esfuerzo: medium, roles: [potente, planificador, vision], precio: [4.0, 20.0]}
+    - {nombre: local, proveedor: ollama, roles: [local, rapido, ejecutor], local: true, precio: [0, 0]}
+  privacidad_estricta: false   # true: correo, documentos y contactos solo los ve el modelo local
+  presupuesto_mensual_usd: 0   # 0 = sin límite; al llegar, solo modelos gratuitos o el local
   anthropic_modelo: claude-opus-5-6
   anthropic_esfuerzo: low      # low (rápido) ... high (piensa más)
   ollama_modelo_vision: llava  # para "¿qué pone aquí?" con Ollama

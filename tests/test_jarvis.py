@@ -1095,3 +1095,217 @@ def test_vigilancia_avisa_al_bajar(asistente):
     for i in range(6):
         vg.revisar(v, avisar=i > 0)
     assert len(avisos) == 2 and "79" in avisos[0] and "70" in avisos[1]
+
+
+# ── orquestador de varios modelos ─────────────────────────────────
+class _ModeloFalso:
+    """Comportamiento por etiqueta para los modelos falsos del orquestador."""
+    respuestas: dict = {}
+    vistos: list = []
+
+
+def _orquestador(asistente, monkeypatch, modelos=None, **ia):
+    from jarvis.ia import agente as ag
+    from jarvis.ia.agente import Agente, RespuestaIA
+    from jarvis.ia.orquestador import Orquestador
+
+    class Falso(Agente):
+        nombre = "falso"
+        disponible = True
+
+        def responder(self, texto, ejecutar, al_fragmento=None):
+            _ModeloFalso.vistos.append((self.etiqueta, texto, [h["name"] for h in self.herramientas], self.contexto(texto)))
+            r = _ModeloFalso.respuestas.get(self.etiqueta, "ok")
+            r = r(ejecutar) if callable(r) else r
+            if isinstance(r, RespuestaIA):
+                return r
+            self._uso(1000, 500)
+            self._recordar_turno(texto, r)
+            return RespuestaIA(r)
+
+        def completar(self, peticion, sistema=None, max_tokens=4000):
+            self._uso(100, 100)
+            f = _ModeloFalso.respuestas.get(self.etiqueta + ":completar")
+            return f(peticion) if f else None
+
+    monkeypatch.setitem(ag.CLASES, "falso", Falso)
+    _ModeloFalso.respuestas, _ModeloFalso.vistos = {}, []
+    asistente.aj.datos["ia"].update(proveedor="auto", modelos=modelos or [
+        {"nombre": "rapido", "proveedor": "falso", "roles": ["rapido", "ejecutor", "revisor"], "precio": [1, 1]},
+        {"nombre": "potente", "proveedor": "falso", "roles": ["potente", "planificador"], "precio": [10, 10]},
+        {"nombre": "local", "proveedor": "falso", "roles": ["local"], "local": True},
+    ], **ia)
+    asistente.contexto_fijo = {"hechos": "le gusta el café", "recuerdos": "algo"}
+    o = Orquestador(asistente.aj, REGISTRO.herramientas(), lambda c: dict(asistente.contexto_fijo))
+    asistente.agente = o
+    return o
+
+
+def test_orquestador_elige_modelo(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch)
+    assert o.responder("qué tiempo hace", lambda n, a: "").modelo == "rapido"
+    assert o.responder("explícame la teoría de la relatividad", lambda n, a: "").modelo == "potente"
+    r = o.responder("piénsalo bien: qué coche me compro", lambda n, a: "")
+    assert r.modelo == "potente" and _ModeloFalso.vistos[-1][1] == "qué coche me compro"
+    o.contador.modo = "local"
+    assert o.responder("explícame algo", lambda n, a: "").modelo == "local"
+    assert "consultar_experto" in _ModeloFalso.vistos[0][2] and "consultar_experto" not in _ModeloFalso.vistos[1][2]
+    # Historial compartido entre modelos.
+    assert len(o.historial) == 4
+
+
+def test_orquestador_respaldo_y_pausa(asistente, monkeypatch):
+    from jarvis.ia.agente import RespuestaIA
+
+    o = _orquestador(asistente, monkeypatch)
+    _ModeloFalso.respuestas["rapido"] = RespuestaIA("sin red", ok=False, fallo_servicio=True)
+    for _ in range(3):
+        assert o.responder("hola", lambda n, a: "").modelo == "potente"
+    assert o.modelos[0].pausado and "pausa" in o.modelos[0].estado()
+    _ModeloFalso.vistos.clear()
+    o.responder("hola", lambda n, a: "")
+    assert [v[0] for v in _ModeloFalso.vistos] == ["potente"]
+
+
+def test_orquestador_escala_al_potente(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch)
+    _ModeloFalso.respuestas["rapido"] = lambda ejecutar: ejecutar("consultar_experto", {"motivo": "difícil"}) and "Un momento."
+    _ModeloFalso.respuestas["potente"] = "Aquí tienes el plan."
+    r = o.responder("organízame la mudanza", lambda n, a: "")
+    assert r.modelo == "potente" and r.texto == "Aquí tienes el plan."
+    assert o.historial == [("organízame la mudanza", "Aquí tienes el plan.")]
+    assert "→ potente" in o.contador.recientes(1)[0]["ruta"]
+
+
+def test_orquestador_privacidad_estricta(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch, privacidad_estricta=True)
+    assert o.responder("léeme los correos de Ana", lambda n, a: "").modelo == "local"
+    assert o.responder("qué tiempo hace", lambda n, a: "").modelo == "rapido"
+    _, _, herramientas, contexto = _ModeloFalso.vistos[-1]
+    assert not any("correo" in h for h in herramientas) and "café" not in contexto["hechos"]
+    local = _ModeloFalso.vistos[0]
+    assert any("correo" in h for h in local[2]) and local[3]["hechos"] == "le gusta el café"
+
+
+def test_orquestador_gasto_y_presupuesto(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch, presupuesto_mensual_usd=0.02)
+    r = o.responder("hola", lambda n, a: "")
+    assert o.contador.gasto("hoy") == pytest.approx(0.0015) and "presupuesto" not in r.texto
+    r = o.responder("explícame la vida", lambda n, a: "")  # 0.015 más: pasa del 80 %
+    assert r.modelo == "potente" and "del presupuesto" in r.texto
+    assert "presupuesto" not in o.responder("hola", lambda n, a: "").texto  # el aviso, una vez
+    o.responder("explícame otra cosa", lambda n, a: "")  # se agota
+    r = o.responder("explícame más", lambda n, a: "")
+    assert r.modelo == "local" and o.sin_presupuesto()
+    assert "dólares" in asistente.procesar("cuánto llevo gastado en IA")
+
+
+def test_ordenes_modo_ia(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch)
+    assert "solo local" in asistente.procesar("modo privado") and o.contador.modo == "local"
+    assert "automático" in asistente.procesar("modo automático") and o.contador.modo == "auto"
+    assert "activada" in asistente.procesar("activa la privacidad estricta") and o.privacidad_estricta
+    assert "rapido listo" in asistente.procesar("qué modelos tienes")
+
+
+def test_encargo_en_equipo(asistente, monkeypatch, tmp_path):
+    from jarvis.core import encargos as enc
+
+    _orquestador(asistente, monkeypatch)
+    plan = '{"pasos": [{"id": 1, "tarea": "Busca ofertas", "depende_de": []}, ' \
+           '{"id": 2, "tarea": "Busca salarios", "depende_de": []}, {"id": 3, "tarea": "Compara", "depende_de": [1, 2]}]}'
+    _ModeloFalso.respuestas["potente:completar"] = lambda p: (plan if p.startswith("Divide") else
+                                                             "# Informe\n\nPrimera versión. Dos." if p.startswith("Redacta") else
+                                                             "# Informe corregido\n\nYa está bien. Fin.")
+    _ModeloFalso.respuestas["rapido:completar"] = lambda p: "- Falta el salario de Indra"
+    _ModeloFalso.respuestas["rapido"] = lambda ejecutar: "datos: " + ejecutar("ver_tareas", {})[:20]
+    asistente.aj.datos["encargos"] = {"carpeta": str(tmp_path / "inf")}
+    g = enc.GestorEncargos(asistente)
+    asistente.servicios["encargos"] = g
+    e = enc.Encargo(id="x1", peticion="compara ofertas de ingeniero óptico")
+    g.encargos.append(e)
+    g._cancelar[e.id] = enc.threading.Event()
+    g._ejecutar(e)
+    assert e.estado == "terminado" and open(e.informe, encoding="utf-8").read().startswith("# Informe corregido")
+    hechas = [v[1] for v in _ModeloFalso.vistos]
+    assert len(hechas) == 3 and "Resultado de la subtarea 1" in hechas[2] and "Resultado de la subtarea 2" in hechas[2]
+    texto = " | ".join(e.pasos)
+    assert "plan (potente): 3 subtareas" in texto and "revisión (rapido): hay que corregir" in texto
+
+
+def test_plan_y_oleadas():
+    from jarvis.core.encargos import _extraer_plan, _oleadas
+
+    pasos = _extraer_plan('bla {"pasos": [{"id": 1, "tarea": "a"}, {"id": 2, "tarea": "b", "depende_de": [1, 9]},'
+                          ' {"id": 3, "tarea": "c", "depende_de": [3]}]} fin', 6)
+    assert [p["depende_de"] for p in pasos] == [[], [1], []]
+    assert [[p["id"] for p in o] for o in _oleadas(pasos)] == [[1, 3], [2]]
+    assert _extraer_plan("no es json", 6) == []
+
+
+def test_agente_openai_compatible(asistente, monkeypatch):
+    """Gemini y compañía: Chat Completions con herramientas, contra un servidor falso local."""
+    import http.server
+    import threading
+
+    from jarvis.ia.agente import AgenteOpenAI
+
+    peticiones = []
+
+    class Servidor(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _json(self, datos):
+            cuerpo = json.dumps(datos).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(cuerpo)
+
+        def do_GET(self):
+            peticiones.append(("GET", self.path, self.headers.get("Authorization")))
+            self._json({"data": [{"id": "models/gemini-2.5-flash"}, {"id": "models/gemini-3.1-flash"},
+                                 {"id": "models/gemini-3.1-pro"}, {"id": "models/gemini-3.5-flash-preview"}]})
+
+        def do_POST(self):
+            cuerpo = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            peticiones.append(("POST", self.path, cuerpo))
+            if cuerpo["messages"][-1]["role"] == "user":
+                mensaje = {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "nota", "arguments": '{"texto": "Comprar pan"}'}}]}
+            else:
+                mensaje = {"role": "assistant", "content": "Apuntado."}
+            self._json({"choices": [{"message": mensaje}], "usage": {"prompt_tokens": 50, "completion_tokens": 5}})
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Servidor)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("CLAVE_PRUEBA", "secreta")
+    usos = []
+    a = AgenteOpenAI(asistente.aj, REGISTRO.herramientas(), lambda c: {}, modelo="auto", etiqueta="gemini",
+                     al_uso=lambda *x: usos.append(x),
+                     opciones={"url": f"http://127.0.0.1:{srv.server_port}", "clave_env": "CLAVE_PRUEBA", "preferir": "flash",
+                               "max_herramientas": 20})
+    try:
+        r = a.responder("apunta comprar pan", asistente._herramienta_ia)
+    finally:
+        srv.shutdown()
+    assert r.texto == "Apuntado." and r.llamadas[0][0] == "nota" and asistente.memoria.notas()[0]["texto"] == "Comprar pan"
+    assert a.modelo == "gemini-3.1-flash" and peticiones[0][2] == "Bearer secreta"
+    primera = peticiones[1][2]
+    assert len(primera["tools"]) == 20 and any(t["function"]["name"] == "nota" for t in primera["tools"])
+    assert peticiones[2][2]["messages"][-1] == {"role": "tool", "tool_call_id": "c1", "content": r.llamadas[0][2]}
+    assert usos == [("gemini", 50, 5), ("gemini", 50, 5)]
+
+
+def test_api_panel_ia(asistente, monkeypatch):
+    from jarvis.io.api_local import accion_panel, datos_panel
+
+    assert datos_panel(asistente, "/api/ia", {})["auto"] is False
+    o = _orquestador(asistente, monkeypatch)
+    o.responder("hola", lambda n, a: "")
+    d = datos_panel(asistente, "/api/ia", {})
+    assert d["auto"] and d["modo"] == "auto" and [m["nombre"] for m in d["modelos"]] == ["rapido", "potente", "local"]
+    assert d["modelos"][0]["llamadas"] == 1 and d["recientes"][0]["modelo"] == "rapido"
+    assert "solo local" in accion_panel(asistente, "/api/ia", {"modo": "local"})["respuesta"]
+    assert "activada" in accion_panel(asistente, "/api/ia", {"privacidad": True})["respuesta"] and o.privacidad_estricta

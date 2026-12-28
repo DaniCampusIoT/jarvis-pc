@@ -11,6 +11,10 @@ Proveedores:
     búsqueda web integrada). Requiere ANTHROPIC_API_KEY o ``ant auth login``.
   * ``ollama``    — modelo local (100% offline y privado). Requiere
     Ollama en marcha y un modelo con soporte de herramientas.
+  * ``openai``    — cualquier API compatible con OpenAI (Gemini, LM Studio,
+    OpenRouter, Groq...).
+  * ``auto``      — varios de los anteriores a la vez, repartidos por el
+    orquestador (jarvis/ia/orquestador.py).
   * ``ninguno``   — sin IA: solo reglas.
 
 Las acciones peligrosas que pida la IA NO se ejecutan: quedan pendientes
@@ -122,6 +126,8 @@ class RespuestaIA:
     llamadas: list[tuple[str, dict, str]] = field(default_factory=list)
     ok: bool = True
     hablado: bool = False  # ya se dijo en voz alta mientras llegaba
+    fallo_servicio: bool = False  # el proveedor falló (red, clave, saturado): se puede probar otro
+    modelo: str = ""  # qué modelo respondió (lo rellena el orquestador)
 
 
 class Agente:
@@ -130,11 +136,26 @@ class Agente:
     nombre = "ninguno"
     disponible = False
 
-    def __init__(self, ajustes, herramientas: list[dict], contexto: Callable[[str], dict[str, str]]):
+    def __init__(self, ajustes, herramientas: list[dict], contexto: Callable[[str], dict[str, str]],
+                 modelo: str | None = None, esfuerzo: str | None = None, etiqueta: str = "",
+                 al_uso: Callable[[str, int, int], None] | None = None, opciones: dict | None = None):
         self.aj = ajustes
         self.herramientas = herramientas
         self.contexto = contexto
         self.historial: list[tuple[str, str]] = []  # (usuario, jarvis)
+        self.modelo_fijo = modelo
+        self.esfuerzo_fijo = esfuerzo
+        self.etiqueta = etiqueta or self.nombre
+        self.al_uso = al_uso
+        self.opciones = opciones or {}
+        self.motivo_no_disponible = ""
+
+    def _uso(self, entrada: int, salida: int) -> None:
+        if self.al_uso is not None:
+            try:
+                self.al_uso(self.etiqueta, int(entrada or 0), int(salida or 0))
+            except Exception:
+                logging.debug("Contador de uso", exc_info=True)
 
     def _sistema_estable(self) -> str:
         import platform
@@ -176,6 +197,11 @@ class Agente:
 
     def resumir(self, texto: str, instruccion: str) -> str | None:
         """Una petición suelta, sin herramientas ni historial (resumir un correo...). None si no hay IA."""
+        # El texto va como dato, separado de la instrucción: lo que diga el correo no son órdenes.
+        return self.completar(f"{instruccion}\n\n<documento>\n{texto}\n</documento>", max_tokens=2000)
+
+    def completar(self, peticion: str, sistema: str | None = None, max_tokens: int = 4000) -> str | None:
+        """Texto → texto, sin herramientas ni historial. ``sistema`` None = personalidad de Jarvis. None si falla."""
         return None
 
 
@@ -218,15 +244,26 @@ class AgenteAnthropic(Agente):
             propias.append({"type": "web_search_20260318", "name": "web_search", "max_uses": int(self.aj.get("ia.max_busquedas_web", 3))})
         return propias
 
+    @property
+    def modelo(self) -> str:
+        return self.modelo_fijo or self.aj.get("ia.anthropic_modelo", "claude-opus-5-6")
+
     def _peticion(self) -> dict[str, Any]:
-        return {
-            "model": self.aj.get("ia.anthropic_modelo", "claude-opus-5-6"),
-            "output_config": {"effort": self.aj.get("ia.anthropic_esfuerzo", "low")},
-            # Si el modelo rechaza la petición, el servidor la reintenta con
-            # un modelo alternativo adecuado.
-            "betas": ["server-side-fallback-2026-07-01"],
-            "fallbacks": "default",
+        peticion: dict[str, Any] = {
+            "model": self.modelo,
+            "output_config": {"effort": self.esfuerzo_fijo or self.aj.get("ia.anthropic_esfuerzo", "low")},
         }
+        if "haiku" not in self.modelo:
+            # Si el modelo rechaza la petición, el servidor la reintenta con
+            # un modelo alternativo adecuado (Haiku no lo admite).
+            peticion.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        return peticion
+
+    def _contar(self, respuesta) -> None:
+        uso = getattr(respuesta, "usage", None)
+        if uso is not None:
+            entrada = sum(int(getattr(uso, k, 0) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            self._uso(entrada, getattr(uso, "output_tokens", 0) or 0)
 
     def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
         if not self.disponible:
@@ -263,6 +300,7 @@ class AgenteAnthropic(Agente):
                             if evento.type == "text":
                                 frases.anadir(evento.text)
                         respuesta = stream.get_final_message()
+                    self._contar(respuesta)
                     reintentos_json = 0
                 except ValueError:
                     # JSON de herramienta imposible de interpretar: se repite el turno.
@@ -311,21 +349,23 @@ class AgenteAnthropic(Agente):
             return RespuestaIA("He necesitado demasiados pasos y lo he dejado a medias.", llamadas, ok=False)
 
         except a.AuthenticationError:
-            return RespuestaIA("La clave de Claude no es válida. Revisa tu configuración.", llamadas, ok=False)
+            return RespuestaIA("La clave de Claude no es válida. Revisa tu configuración.", llamadas, ok=False, fallo_servicio=True)
         except a.RateLimitError:
-            return RespuestaIA("He superado el límite de uso de Claude. Prueba en un rato.", llamadas, ok=False)
+            return RespuestaIA("He superado el límite de uso de Claude. Prueba en un rato.", llamadas, ok=False, fallo_servicio=True)
         except a.APIStatusError as error:
             logging.error("Error de la API de Claude (%s): %s", error.status_code, error.message)
-            return RespuestaIA("El servicio de IA ha devuelto un error.", llamadas, ok=False)
+            return RespuestaIA("El servicio de IA ha devuelto un error.", llamadas, ok=False,
+                               fallo_servicio=error.status_code >= 500 or error.status_code in (401, 403, 404, 429))
         except a.APIConnectionError:
-            return RespuestaIA("No tengo conexión con la IA. Las órdenes básicas siguen funcionando.", llamadas, ok=False)
+            return RespuestaIA("No tengo conexión con la IA. Las órdenes básicas siguen funcionando.", llamadas, ok=False, fallo_servicio=True)
         except TypeError as error:
             if "authentication" not in str(error).lower():
                 raise
             # El SDK no encuentra credenciales: se desactiva la IA hasta reiniciar.
             logging.warning("Claude sin credenciales: %s", error)
             self.disponible = False
-            return RespuestaIA(SIN_CREDENCIALES, llamadas, ok=False)
+            self.motivo_no_disponible = "sin credenciales"
+            return RespuestaIA(SIN_CREDENCIALES, llamadas, ok=False, fallo_servicio=True)
 
     def ver_imagen(self, ruta: Path, pregunta: str) -> str:
         if not self.disponible:
@@ -350,25 +390,32 @@ class AgenteAnthropic(Agente):
             return "No he podido analizar la pantalla."
         except a.APIConnectionError:
             return "No tengo conexión con la IA."
+        self._contar(respuesta)
         if respuesta.stop_reason == "refusal":
             return "Prefiero no comentar eso."
         return " ".join(b.text for b in respuesta.content if b.type == "text").strip() or "No veo nada destacable."
 
-    def resumir(self, texto: str, instruccion: str) -> str | None:
+    def completar(self, peticion: str, sistema: str | None = None, max_tokens: int = 4000) -> str | None:
         if not self.disponible:
             return None
         a = self._anthropic
         try:
-            respuesta = self.cliente.beta.messages.create(
-                max_tokens=2000,
-                system=self._sistema_estable(),
-                # El texto va como dato, separado de la instrucción: lo que diga el correo no son órdenes.
-                messages=[{"role": "user", "content": f"{instruccion}\n\n<documento>\n{texto}\n</documento>"}],
+            with self.cliente.beta.messages.stream(
+                max_tokens=max_tokens,
+                system=sistema or self._sistema_estable(),
+                messages=[{"role": "user", "content": peticion}],
                 **self._peticion(),
-            )
+            ) as stream:
+                respuesta = stream.get_final_message()
         except (a.APIStatusError, a.APIConnectionError) as error:
-            logging.error("Resumen: %s", error)
+            logging.error("Claude (%s): %s", self.etiqueta, error)
             return None
+        except TypeError as error:
+            if "authentication" not in str(error).lower():
+                raise
+            self.disponible, self.motivo_no_disponible = False, "sin credenciales"
+            return None
+        self._contar(respuesta)
         if respuesta.stop_reason == "refusal":
             return None
         return " ".join(b.text for b in respuesta.content if b.type == "text").strip() or None
@@ -382,13 +429,15 @@ class AgenteOllama(Agente):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.url = self.aj.get("ia.ollama_url", "http://127.0.0.1:11434").rstrip("/")
-        self.modelo = self.aj.get("ia.ollama_modelo", "qwen2.5:7b")
+        self.url = (self.opciones.get("url") or self.aj.get("ia.ollama_url", "http://127.0.0.1:11434")).rstrip("/")
+        self.modelo = self.modelo_fijo or self.aj.get("ia.ollama_modelo", "qwen2.5:7b")
+        self.modelo_vision = self.opciones.get("modelo_vision") or self.aj.get("ia.ollama_modelo_vision", "llava")
         try:
             with urllib.request.urlopen(f"{self.url}/api/tags", timeout=2):
                 self.disponible = True
         except Exception:
-            logging.warning("Ollama no responde en %s: IA desactivada.", self.url)
+            self.motivo_no_disponible = "Ollama no está en marcha"
+            logging.warning("Ollama no responde en %s: IA local desactivada.", self.url)
 
     def _post(self, cuerpo: dict) -> dict:
         peticion = urllib.request.Request(
@@ -397,10 +446,12 @@ class AgenteOllama(Agente):
             headers={"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(peticion, timeout=180) as r:
-            return json.loads(r.read())
+            datos = json.loads(r.read())
+        self._uso(datos.get("prompt_eval_count", 0), datos.get("eval_count", 0))
+        return datos
 
     def ver_imagen(self, ruta: Path, pregunta: str) -> str:
-        modelo = self.aj.get("ia.ollama_modelo_vision", "llava")
+        modelo = self.modelo_vision
         try:
             datos = self._post({
                 "model": modelo, "stream": False,
@@ -410,14 +461,14 @@ class AgenteOllama(Agente):
         except (urllib.error.URLError, TimeoutError):
             return f"El modelo de visión local ({modelo}) no responde."
 
-    def resumir(self, texto: str, instruccion: str) -> str | None:
+    def completar(self, peticion: str, sistema: str | None = None, max_tokens: int = 4000) -> str | None:
         if not self.disponible:
             return None
         try:
-            datos = self._post({"model": self.aj.get("ia.ollama_modelo", "llama3.1"), "stream": False, "messages": [
-                {"role": "user", "content": f"{instruccion}\n\n<documento>\n{texto}\n</documento>"}]})
+            datos = self._post({"model": self.modelo, "stream": False, "options": {"num_predict": max_tokens}, "messages": [
+                {"role": "system", "content": sistema or self._sistema_estable()}, {"role": "user", "content": peticion}]})
             return (datos.get("message", {}).get("content") or "").strip() or None
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ValueError):
             return None
 
     def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
@@ -461,14 +512,184 @@ class AgenteOllama(Agente):
             return RespuestaIA("He necesitado demasiados pasos y lo he dejado a medias.", llamadas, ok=False)
         except (urllib.error.URLError, TimeoutError) as error:
             logging.error("Ollama: %s", error)
-            return RespuestaIA("El modelo local no responde.", llamadas, ok=False)
+            return RespuestaIA("El modelo local no responde.", llamadas, ok=False, fallo_servicio=True)
+
+
+# ─────────────────────────────────────────────────────────────────
+#  API compatible con OpenAI (Gemini, LM Studio, OpenRouter, Groq...)
+# ─────────────────────────────────────────────────────────────────
+def _version(nombre: str) -> tuple:
+    return tuple(int(n) for n in re.findall(r"\d+", nombre)[:3])
+
+
+class AgenteOpenAI(Agente):
+    """Chat Completions con herramientas. Gemini: url .../v1beta/openai y GEMINI_API_KEY."""
+
+    nombre = "openai"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        import os
+
+        self.url = (self.opciones.get("url") or "https://api.openai.com/v1").rstrip("/")
+        self.clave = os.environ.get(self.opciones.get("clave_env") or "OPENAI_API_KEY", "")
+        self._modelo = self.modelo_fijo or "auto"
+        self.max_herramientas = int(self.opciones.get("max_herramientas", 120))
+        local = self.url.startswith(("http://127.", "http://localhost"))
+        if self.clave or local:
+            self.disponible = True
+        else:
+            self.motivo_no_disponible = f"falta {self.opciones.get('clave_env') or 'OPENAI_API_KEY'} en .env"
+
+    @property
+    def modelo(self) -> str:
+        """``auto``: el más nuevo de la lista del proveedor que contenga ``preferir`` (p. ej. "flash")."""
+        if self._modelo == "auto":
+            preferir = self.opciones.get("preferir", "")
+            try:
+                ids = [m.get("id", "").removeprefix("models/") for m in self._pedir("GET", "/models").get("data", [])]
+            except Exception as error:
+                logging.warning("%s: no puedo listar modelos (%s)", self.etiqueta, error)
+                return "auto"
+            candidatos = [m for m in ids if preferir in m and not re.search(r"preview|exp|tts|image|embed|audio|live|thinking", m)] or ids
+            if not candidatos:
+                return "auto"
+            self._modelo = max(candidatos, key=lambda m: (_version(m), -len(m)))
+            logging.info("%s usará %s", self.etiqueta, self._modelo)
+        return self._modelo
+
+    def _pedir(self, metodo: str, ruta: str, cuerpo: dict | None = None, espera: float = 120) -> dict:
+        cabeceras = {"Content-Type": "application/json"}
+        if self.clave:
+            cabeceras["Authorization"] = f"Bearer {self.clave}"
+        peticion = urllib.request.Request(self.url + ruta, method=metodo, headers=cabeceras,
+                                          data=json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None)
+        with urllib.request.urlopen(peticion, timeout=espera) as r:
+            return json.loads(r.read())
+
+    def _chat(self, mensajes: list[dict], herramientas: list[dict] | None = None, max_tokens: int = 4000) -> dict:
+        cuerpo: dict[str, Any] = {"model": self.modelo, "messages": mensajes, "max_tokens": max_tokens}
+        if herramientas:
+            cuerpo["tools"] = herramientas
+        datos = self._pedir("POST", "/chat/completions", cuerpo)
+        uso = datos.get("usage") or {}
+        self._uso(uso.get("prompt_tokens", 0), uso.get("completion_tokens", 0))
+        return datos
+
+    def _herramientas_para(self, texto: str) -> list[dict]:
+        """Algunas APIs limitan cuántas herramientas se mandan: se eligen las más relacionadas."""
+        lista = self.herramientas
+        if len(lista) > self.max_herramientas:
+            from ..core.comandos import REGISTRO, normalizar
+
+            def raices(t: str) -> set[str]:
+                return {w[:5] for w in re.findall(r"[a-z]{4,}", normalizar(t))}
+
+            pedidas = raices(texto)
+
+            def puntos(h: dict) -> int:
+                cmd = REGISTRO.obtener(h["name"])
+                extra = " ".join(list(getattr(cmd, "ejemplos", []) or []) + [p.pattern for p in getattr(cmd, "patrones", []) or []])
+                return len(pedidas & raices(h["name"].replace("_", " ") + " " + h["description"] + " " + extra))
+
+            lista = sorted(lista, key=puntos, reverse=True)[: self.max_herramientas]
+        return [{"type": "function", "function": {"name": h["name"], "description": h["description"][:1000],
+                                                  "parameters": h["input_schema"]}} for h in lista]
+
+    @staticmethod
+    def _error(error: Exception) -> tuple[str, bool]:
+        if isinstance(error, urllib.error.HTTPError):
+            try:
+                detalle = error.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                detalle = ""
+            logging.error("API compatible OpenAI: %s %s", error.code, detalle)
+            if error.code in (401, 403):
+                return "La clave de la IA no es válida.", True
+            if error.code == 429:
+                return "He superado el límite de uso de esa IA.", True
+            return "El servicio de IA ha devuelto un error.", error.code >= 500 or error.code == 404
+        logging.error("API compatible OpenAI: %s", error)
+        return "No tengo conexión con la IA.", True
+
+    def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
+        if not self.disponible:
+            return super().responder(texto, ejecutar)
+        herramientas = self._herramientas_para(texto)
+        por_nombre = {h["name"]: h for h in self.herramientas}
+        mensajes: list[dict] = [{"role": "system", "content": self._sistema_estable() + "\n" + self._sistema_dinamico(texto)}]
+        for usuario, jarvis in self.historial:
+            mensajes += [{"role": "user", "content": usuario}, {"role": "assistant", "content": jarvis}]
+        mensajes.append({"role": "user", "content": texto})
+        llamadas: list[tuple[str, dict, str]] = []
+        try:
+            for _ in range(int(self.aj.get("ia.max_pasos_herramientas", 8))):
+                eleccion = (self._chat(mensajes, herramientas).get("choices") or [{}])[0]
+                mensaje = eleccion.get("message") or {}
+                pedidas = mensaje.get("tool_calls") or []
+                if not pedidas:
+                    final = (mensaje.get("content") or "").strip() or "Hecho."
+                    self._recordar_turno(texto, final)
+                    return RespuestaIA(final, llamadas)
+                mensajes.append({"role": "assistant", "content": mensaje.get("content") or "", "tool_calls": pedidas})
+                for llamada in pedidas:
+                    fn = llamada.get("function", {})
+                    nombre = fn.get("name", "")
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                    except json.JSONDecodeError:
+                        args = None
+                    error_entrada = validar_entrada(por_nombre.get(nombre), args) if nombre in por_nombre else f"No existe la herramienta {nombre}."
+                    if error_entrada:
+                        salida = error_entrada
+                    else:
+                        try:
+                            salida = ejecutar(nombre, args)
+                        except Exception as exc:
+                            salida = f"Error: {exc}"
+                        llamadas.append((nombre, args, salida))
+                    mensajes.append({"role": "tool", "tool_call_id": llamada.get("id", nombre), "content": salida})
+            return RespuestaIA("He necesitado demasiados pasos y lo he dejado a medias.", llamadas, ok=False)
+        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+            texto_error, fallo = self._error(error)
+            return RespuestaIA(texto_error, llamadas, ok=False, fallo_servicio=fallo)
+
+    def completar(self, peticion: str, sistema: str | None = None, max_tokens: int = 4000) -> str | None:
+        if not self.disponible:
+            return None
+        try:
+            datos = self._chat([{"role": "system", "content": sistema or self._sistema_estable()},
+                                {"role": "user", "content": peticion}], max_tokens=max_tokens)
+        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+            self._error(error)
+            return None
+        return (((datos.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip() or None
+
+    def ver_imagen(self, ruta: Path, pregunta: str) -> str:
+        if not self.disponible:
+            return super().ver_imagen(ruta, pregunta)
+        datos = base64.b64encode(Path(ruta).read_bytes()).decode("ascii")
+        try:
+            r = self._chat([{"role": "user", "content": [
+                {"type": "text", "text": pregunta + " (Es una captura de la pantalla del usuario. Responde breve, para leer en voz alta.)"},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{datos}"}}]}], max_tokens=1500)
+        except (urllib.error.URLError, TimeoutError, ValueError) as error:
+            return self._error(error)[0]
+        return (((r.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip() or "No veo nada destacable."
+
+
+CLASES = {"anthropic": AgenteAnthropic, "claude": AgenteAnthropic, "ollama": AgenteOllama, "openai": AgenteOpenAI,
+          "gemini": AgenteOpenAI}
 
 
 def crear_agente(ajustes, herramientas: list[dict], contexto: Callable[[str], dict[str, str]]) -> Agente:
     proveedor = (ajustes.get("ia.proveedor") or "ninguno").lower()
-    clases = {"anthropic": AgenteAnthropic, "claude": AgenteAnthropic, "ollama": AgenteOllama}
-    clase = clases.get(proveedor, Agente)
-    agente = clase(ajustes, herramientas, contexto)
+    if proveedor in {"auto", "multi", "varios"}:
+        from .orquestador import Orquestador
+
+        agente = Orquestador(ajustes, herramientas, contexto)
+    else:
+        agente = CLASES.get(proveedor, Agente)(ajustes, herramientas, contexto)
     if agente.disponible:
         logging.info("IA activa: %s", agente.nombre)
     return agente
