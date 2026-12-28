@@ -158,12 +158,34 @@ aprendidos, historial y un editor de `rutinas.yaml`. Con Google conectado tiene 
 **Correo** (bandeja, lector, archivar, destacar y responder) y **Agenda** (vista semanal con las
 videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus informes.
 
+### Varios modelos de IA (modo auto)
+
+Con `ia.proveedor: auto`, Jarvis reparte el trabajo entre Claude, Gemini y tu modelo local
+(Ollama): las órdenes cortas van al modelo rápido (Claude Haiku o Gemini), lo que pide pensar
+("explícame…", "compara…", "redacta…", o empezar con "piénsalo bien") al potente (Claude Opus), y
+el rápido puede pasarle una petición al potente si se le queda grande. Si un proveedor falla o no
+hay red, prueba el siguiente; tres fallos seguidos lo apartan cinco minutos.
+
+- "Modo local" / "modo privado" (nada sale del PC), "modo automático", "modo rápido", "modo potente".
+- "Activa la privacidad estricta": correo, documentos y contactos solo los ve el modelo local, y a
+  los de la nube no les llegan esas herramientas ni tus recuerdos.
+- "¿Qué modelos tienes?", "¿cuánto llevo gastado en IA?". Con `ia.presupuesto_mensual_usd` te avisa
+  al 80 % y, al llegar, solo usa modelos gratuitos o el local.
+- Pestaña **IA** del panel: modo, privacidad, gasto por modelo, estado de cada modelo y qué modelo
+  respondió a cada petición.
+
+Para Gemini hace falta una clave de API de Google AI Studio (https://aistudio.google.com/apikey;
+tiene nivel gratuito), en `.env` como `GEMINI_API_KEY=...`. La suscripción de la app de Gemini no
+la incluye. En el nivel gratuito Google puede usar lo que le mandes para mejorar sus productos.
+
 ### Encargos (modo agente)
 
 "Encárgate de…", "prepárame un informe…" o "investiga…" lanzan un agente aparte que trabaja en
 segundo plano con las mismas herramientas que usas por voz (correo, web, documentos, GitHub…),
 hasta 40 pasos (`encargos:` en config.yaml). Al terminar te avisa (y por Telegram, con el
-archivo) y guarda el informe en Markdown en *Documentos/Informes de Jarvis*. Por seguridad un
+archivo) y guarda el informe en Markdown en *Documentos/Informes de Jarvis*. En modo auto trabaja
+en equipo: Opus planifica subtareas, varios modelos baratos las hacen en paralelo, Opus redacta el
+informe y otro modelo lo revisa contra lo encontrado. Por seguridad un
 encargo nunca envía, borra ni toca el teclado: lo que necesitaría tu confirmación lo deja
 propuesto en el informe. Necesita la IA configurada.
 

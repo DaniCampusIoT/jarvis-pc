@@ -15,6 +15,7 @@ from . import (  # noqa: F401
     escritorio,
     github,
     google,
+    ia,
     integraciones,
     mantenimiento,
     memoria,
