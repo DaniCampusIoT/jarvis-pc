@@ -105,7 +105,18 @@ def probar_voz(ajustes) -> int:
     return 0 if funciona else 1
 
 
+def _silenciar_gtk() -> None:
+    """GTK 3 avisa en consola si GTK_MODULES pide «atk-bridge», que ya trae integrado: se quita de la lista."""
+    modulos = [m for m in os.environ.get("GTK_MODULES", "").split(":") if m and m != "atk-bridge"]
+    if modulos:
+        os.environ["GTK_MODULES"] = ":".join(modulos)
+    else:
+        os.environ.pop("GTK_MODULES", None)
+    os.environ.setdefault("NO_AT_BRIDGE", "1")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _silenciar_gtk()
     parser = argparse.ArgumentParser(prog="jarvis", description="Asistente de escritorio por voz y teclado.")
     parser.add_argument("--solo-texto", action="store_true", help="sin micrófono ni voz")
     parser.add_argument("--sin-voz", action="store_true", help="no hablar (solo texto en pantalla)")
