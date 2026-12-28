@@ -128,11 +128,13 @@ class Voz:
             if self._motor is None or self.silenciada:
                 continue
             self.hablando.set()
+            self.ultima_frase = texto
             try:
                 self._motor.decir(texto)
             except Exception as error:
                 logging.exception("Error al hablar: %s", error)
             finally:
+                self.fin_habla = time.monotonic()
                 if self._cola.empty():
                     self.hablando.clear()
 
