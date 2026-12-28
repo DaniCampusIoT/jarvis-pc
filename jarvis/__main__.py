@@ -302,7 +302,9 @@ def main(argv: list[str] | None = None) -> int:
         "escuchar": (voz.escuchar_ya if voz else lambda: teclado.pedir_texto(recibir)),
         "escribir": lambda: teclado.pedir_texto(recibir),
         "silenciar": silenciar,
+        "panel": lambda: asistente.procesar("abre el panel", "avatar", hablar=False),
     }
+    asistente.servicios["acciones"] = acciones
     teclado.iniciar_atajos(ajustes, acciones)
 
     # API local y panel
@@ -327,6 +329,15 @@ def main(argv: list[str] | None = None) -> int:
         bandeja = Bandeja(asistente, acciones)
         if not bandeja.iniciar():
             bandeja = None
+
+    # Avatar flotante (burbuja con la mascota): proceso aparte que lee el estado de la API local.
+    avatar = None
+    if ajustes.get("avatar.activado", True) and ajustes.get("api.activada", True):
+        from .io.avatar import lanzar_avatar
+
+        avatar = lanzar_avatar(ajustes)
+        asistente.servicios["avatar"] = avatar
+        asistente.servicios["lanzar_avatar"] = lambda: lanzar_avatar(ajustes)
 
     nombre = ajustes.get("nombre_usuario")
     aviso = f"Jarvis listo, {nombre}."
@@ -356,6 +367,9 @@ def main(argv: list[str] | None = None) -> int:
         bot.detener()
         if bandeja:
             bandeja.detener()
+        avatar = asistente.servicios.get("avatar")
+        if avatar is not None and avatar.poll() is None:
+            avatar.terminate()
         if voz:
             voz.detener()
         asistente.memoria.cerrar()

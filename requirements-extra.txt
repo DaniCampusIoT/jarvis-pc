@@ -6,3 +6,4 @@ resemblyzer           # verificación de tu voz para acciones sensibles (instala
 fastembed             # memoria semántica multilingüe (ONNX, sin PyTorch)
 icalendar             # calendario: eventos recurrentes
 recurring-ical-events
+PySide6-Essentials    # avatar flotante (burbuja con la mascota)

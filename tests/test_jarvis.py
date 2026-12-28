@@ -1590,3 +1590,59 @@ def test_instalar_actualizaciones(asistente, monkeypatch):
     m.comprobar_actualizaciones()
     with pytest.raises(ValueError):
         accion_panel(asistente, "/api/mantenimiento/actualizar", {})
+
+
+def test_avatar_estado_y_ordenes(asistente, monkeypatch):
+    import threading as th
+
+    from jarvis.io.api_local import estado_burbuja
+    from jarvis.io.bandeja import estado_visual
+
+    class Tts:
+        silenciada = False
+        hablando = th.Event()
+
+    asistente.servicios["tts"] = Tts()
+    assert estado_visual(asistente) == "espera"
+    Tts.hablando.set()
+    assert estado_visual(asistente) == "hablando"
+    Tts.hablando.clear()
+    asistente.ultima_respuesta = "Son las diez."
+    assert estado_burbuja(asistente)["respuesta"] == "Son las diez." and estado_burbuja(asistente)["estado"] == "espera"
+
+    class Proceso:
+        vivo = True
+
+        def poll(self):
+            return None if self.vivo else 0
+
+        def terminate(self):
+            self.vivo = False
+
+    lanzados = []
+    asistente.servicios["lanzar_avatar"] = lambda: lanzados.append(1) or Proceso()
+    assert "Ahí lo tienes" in asistente.procesar("muestra el avatar", hablar=False) and lanzados == [1]
+    assert "ya está" in asistente.procesar("muestra la mascota", hablar=False)
+    assert asistente.procesar("oculta el avatar", hablar=False) == "Avatar oculto."
+    asistente.servicios["lanzar_avatar"] = lambda: None
+    assert "PySide6" in asistente.procesar("muestra el avatar", hablar=False)
+
+
+def test_avatar_se_dibuja(tmp_path):
+    import importlib.util
+    import os
+    import subprocess
+    import sys
+
+    if importlib.util.find_spec("PySide6") is None:
+        pytest.skip("PySide6 no instalado")
+    r = subprocess.run([sys.executable, "-m", "jarvis.io.burbuja", "--capturas", str(tmp_path)], capture_output=True,
+                       text=True, timeout=60, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+    if r.returncode != 0 and "cannot open shared object" in r.stderr:
+        pytest.skip("faltan librerías gráficas del sistema")
+    assert r.returncode == 0, r.stderr
+    from PIL import Image
+
+    for estado in ("espera", "escuchando", "pensando", "hablando", "silencio"):
+        im = Image.open(tmp_path / f"{estado}.png").convert("RGBA")
+        assert im.size == (330, 170) and im.getbbox() is not None  # dibuja algo (fondo transparente)

@@ -80,6 +80,10 @@ eventos:
 bandeja:
   activada: true
 
+avatar:                        # burbuja flotante con la mascota (pip install PySide6-Essentials)
+  activado: true
+  tamano: 1.0                  # 1.5 = más grande
+
 integraciones:
   # Enlaces iCal "secretos" (Google Calendar → Configuración → Dirección secreta en formato iCal)
   calendarios_ics: []

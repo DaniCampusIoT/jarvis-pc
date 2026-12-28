@@ -163,6 +163,8 @@ DEFAULTS: dict[str, Any] = {
         "bateria_baja": 20,
     },
     "bandeja": {"activada": True},
+    # Avatar flotante: burbuja con una mascota que muestra qué hace Jarvis (necesita PySide6).
+    "avatar": {"activado": True, "tamano": 1.0},
     "panel": {"activado": True},
     "integraciones": {
         # URLs iCal secretas (Google Calendar → Configuración → Dirección secreta en formato iCal;
