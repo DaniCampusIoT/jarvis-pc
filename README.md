@@ -186,6 +186,20 @@ videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus inform
   centro, tercios o pantalla completa. «Guarda la disposición trabajo» y «pon la disposición trabajo». En Linux necesita
   `wmctrl` (`sudo apt install wmctrl`, X11).
 
+### Menú del bot de Telegram
+
+Escribe `/menu` (o toca el botón fijo «🏠 Menú») y tendrás botones con submenús:
+- **🖥 PC**: captura, estado, procesos, volumen, bloquear, limpiar, red, suspender/reiniciar/apagar (con confirmación).
+- **🎵 Música**: reproducir, saltar, qué suena, me gusta, algo parecido, aleatorio, tus favoritas, volumen de Spotify,
+  pasar la música al móvil o al PC, parar en 30 minutos.
+- **📊 Gráficas**: CPU y RAM de la última hora, discos, foco de la semana y gasto de IA del mes (imágenes hechas en tu PC).
+- **📁 Archivos**: descargas, capturas y documentos recientes; tócalos y te llegan al chat.
+- **📅 Mi día**, **🏠 Casa** y **⚙️ Jarvis** (modo ausente, foco, estado y gasto de IA, buscar actualizaciones).
+
+**Documentos**: mándale un PDF, Word, Excel… al bot y lo guarda en `~/Descargas/Jarvis` (`carpeta_documentos`); luego
+puedes resumirlo, preguntarle algo, abrirlo en el PC, imprimirlo o borrarlo. Los botones no gastan IA: solo
+resumir o preguntar a un documento la usan.
+
 ### Spotify a fondo
 
 Con Spotify conectado (Premium, credenciales en `.env`), todo sin IA:

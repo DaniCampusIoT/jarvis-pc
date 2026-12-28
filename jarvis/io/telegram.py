@@ -39,6 +39,9 @@ class BotTelegram:
         self._parar = threading.Event()
         self._offset = 0
         self.asistente = None  # lo pone __main__: para Whisper, visión y archivos generados
+        from .telegram_menu import MenuTelegram
+
+        self.menu = MenuTelegram(self)
         self.fotos: dict[int, str] = {}  # chat → última foto recibida, a la espera de qué hacer con ella
 
     @property
@@ -132,6 +135,7 @@ class BotTelegram:
         self._parar.set()
 
     def _bucle(self) -> None:
+        self.menu.preparar()
         while not self._parar.is_set():
             try:
                 respuesta = self._api("getUpdates", espera=40, offset=self._offset, timeout=30)
@@ -142,7 +146,10 @@ class BotTelegram:
             for update in respuesta.get("result", []):
                 self._offset = update["update_id"] + 1
                 try:
-                    self.atender(update.get("message") or {})
+                    if update.get("callback_query"):
+                        self.menu.pulsado(update["callback_query"])
+                    else:
+                        self.atender(update.get("message") or {})
                 except Exception:
                     logging.exception("Telegram: error atendiendo un mensaje")
 
@@ -154,14 +161,22 @@ class BotTelegram:
         documento = mensaje.get("document") or {}
         if not foto and str(documento.get("mime_type", "")).startswith("image/"):
             foto = documento
-        if chat is None or not (texto or voz or foto):
+        if chat is None or not (texto or voz or foto or documento):
             return
         if chat not in self.permitidos:
             logging.warning("Telegram: chat %s no autorizado", chat)
             self.enviar(chat, f"No estás autorizado. Tu chat_id es {chat}: añádelo a chats_permitidos.")
             return
-        if texto == "/start":
-            self.enviar(chat, "Hola, soy Jarvis. Escríbeme o mándame notas de voz y fotos.")
+        menu = _MENUS_TEXTO.get(texto.lower().split("@")[0])
+        if menu:
+            if texto == "/start":
+                self.enviar(chat, "Hola, soy Jarvis. Usa los botones, escríbeme o mándame notas de voz, fotos y documentos.")
+            self.menu.mostrar(chat, menu)
+            return
+        if documento and not foto:
+            self.menu.documento_recibido(chat, documento)
+            return
+        if texto and self.menu.pregunta_pendiente(chat, texto):
             return
         if voz:
             texto = self._transcribir(chat, voz["file_id"])
@@ -226,6 +241,10 @@ class BotTelegram:
     def _orden(self, chat: int, texto: str) -> None:
         respuesta = self.procesar(texto.lstrip("/"), "telegram") or "Hecho."
         self.enviar(chat, respuesta)
+        self.enviar_generado(chat)
+
+    def enviar_generado(self, chat: int) -> None:
+        """Si la última orden generó un archivo (captura, informe...), lo manda al chat."""
         res = getattr(self.asistente, "ultimo_resultado", None) if self.asistente else None
         ruta = (getattr(res, "datos", None) or {}).get("ruta") or (getattr(res, "datos", None) or {}).get("archivo")
         if ruta:
@@ -236,4 +255,6 @@ class BotTelegram:
                 (self.enviar_foto if p.suffix.lower() in {".png", ".jpg", ".jpeg"} else self.enviar_archivo)(chat, p)
 
 
+_MENUS_TEXTO = {"/start": "inicio", "/menu": "inicio", "menu": "inicio", "menú": "inicio", "🏠 menú": "inicio",
+                "/pc": "pc", "/musica": "musica", "/graficas": "graficas", "/archivos": "archivos", "/dia": "dia"}
 _ES_FOTO = re.compile(r".*(descr[ií]bela|describe|foto|imagen|copia el texto|transcr[ií]bela|l[eé]ela|gu[aá]rdala).*")
