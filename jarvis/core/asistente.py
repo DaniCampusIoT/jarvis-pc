@@ -70,6 +70,7 @@ class Asistente:
         self.orden_anterior: dict | None = None  # {"texto", "via"} de la última orden atendida
         self.salir = threading.Event()
         self.reiniciar = False
+        self._pregunta_ia: tuple[float, str] | None = None  # la IA preguntó algo: la respuesta es para ella
         self.ausente = False  # modo ausente: no habla, los avisos van al móvil  # al salir, arrancar de nuevo (tras actualizarse)
         self.servicios: dict[str, Any] = {}  # temporizadores, scheduler, voz...
         self.hablante: str | None = None  # quién dio la última orden por voz, si se reconoce
@@ -349,8 +350,16 @@ class Asistente:
             self.memoria.registrar_orden(origen, texto, cmd_nombre, res.datos.get("argumentos"), "confirmacion", res.ok)
             return res, "confirmacion"
 
+        # Si la IA acaba de preguntar («¿qué le pongo a Santi?»), la respuesta es para ella, aunque parezca
+        # una orden («que es un payaso» → Wikipedia). Solo pasan las urgentes (para, salir, nueva conversación…).
+        a_la_ia = False
+        pregunta, self._pregunta_ia = self._pregunta_ia, None
+        if pregunta and pregunta[1] == origen and time.monotonic() - pregunta[0] < 300:
+            urgente = self.registro.emparejar(self._sin_activacion(texto))
+            a_la_ia = urgente is None or urgente[0].prioridad < 75
+
         # 2. Varias órdenes en una frase («abre spotify y pon algo de chillout»): por reglas, sin IA
-        partes = self._dividir(self._sin_activacion(texto))
+        partes = None if a_la_ia else self._dividir(self._sin_activacion(texto))
         if partes:
             resultados = []
             for cmd, args in partes:
@@ -365,10 +374,10 @@ class Asistente:
             return final, "regla"
 
         # 3. Reglas rápidas
-        encontrado = self.registro.emparejar(self._sin_activacion(texto))
+        encontrado = None if a_la_ia else self.registro.emparejar(self._sin_activacion(texto))
         via = "regla"
         # 4. Atajos aprendidos
-        if encontrado is None:
+        if encontrado is None and not a_la_ia:
             atajo = self.memoria.buscar_atajo(orden)
             if atajo and atajo[0] in self.registro:
                 encontrado = (self.registro.obtener(atajo[0]), atajo[1])
@@ -394,6 +403,8 @@ class Asistente:
             self.memoria.registrar_orden(origen, texto, "chat_ia", {}, "ia", respuesta.ok)
         elif self.aj.get("ia.aprender_atajos", True):
             self._aprender_atajo(orden, respuesta.llamadas)
+        if respuesta.ok and (respuesta.texto or "").rstrip().endswith("?"):
+            self._pregunta_ia = (time.monotonic(), origen)
         res = Resultado(respuesta.texto, ok=respuesta.ok)
         if respuesta.hablado:
             res.datos.update(hablado=True, texto_hablado=respuesta.texto)

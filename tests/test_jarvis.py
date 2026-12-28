@@ -2170,3 +2170,24 @@ def test_menu_telegram_sin_ia_y_botones(asistente, monkeypatch, tmp_path):
     assert llamado == {"nombre": str(destino / "factura.pdf"), "pregunta": "¿cuánto debo?"} and textos[-1] == "Debes 12 €."
     pulsa("d:borrar")
     assert not (destino / "factura.pdf").exists()
+
+
+def test_respuesta_a_una_pregunta_de_la_ia_va_a_la_ia(asistente, monkeypatch):
+    from jarvis.ia.agente import RespuestaIA
+
+    recibido = []
+
+    def responder(texto, herramienta, al_fragmento=None):
+        recibido.append(texto)
+        return RespuestaIA("¿Qué le pongo a Santi?" if len(recibido) == 1 else "Enviado a Santi.")
+
+    monkeypatch.setattr(asistente.agente, "responder", responder)
+    assert asistente.procesar("envíale un correo a mi hermano santi", hablar=False) == "¿Qué le pongo a Santi?"
+    assert asistente.procesar("que es un payaso", hablar=False) == "Enviado a Santi."  # no Wikipedia
+    assert recibido == ["envíale un correo a mi hermano santi", "que es un payaso"]
+    # ya sin pregunta pendiente, las reglas vuelven a mandar
+    assert asistente.registro.emparejar("que es un payaso")[0].nombre == "wikipedia"
+    recibido.clear()
+    asistente._pregunta_ia = (__import__("time").monotonic(), "consola")
+    asistente.procesar("para de hablar", hablar=False)
+    assert recibido == []  # las urgentes sí pasan
