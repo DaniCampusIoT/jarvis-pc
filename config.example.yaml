@@ -40,6 +40,7 @@ ia:
     - {nombre: claude-opus, proveedor: anthropic, modelo: claude-opus-5-6, esfuerzo: medium, roles: [potente, planificador, vision], precio: [4.0, 20.0]}
     - {nombre: local, proveedor: ollama, roles: [local, rapido, ejecutor, vision], local: true, precio: [0, 0]}
   ollama_mantener: -1          # modelo local siempre en la GPU (o "30m"); en modo juego se suelta
+  enrutador_local: true        # el modelo local decide rápido/potente cuando las palabras clave no bastan
   local_primero: false         # true: órdenes cortas primero a Ollama (o di "pon el modelo local primero")
   privacidad_estricta: false   # true: correo, documentos y contactos solo los ve el modelo local
   presupuesto_mensual_usd: 0   # 0 = sin límite; al llegar, solo modelos gratuitos o el local

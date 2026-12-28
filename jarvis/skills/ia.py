@@ -79,6 +79,40 @@ def local_primero(ctx, accion: str):
 
 
 @comando(
+    "repetir_potente", "Vuelve a hacer la última petición con el modelo potente porque la respuesta estaba mal.",
+    patrones=[r"(esa |la |tu )?respuesta (esta mal|es incorrecta|no es correcta|no vale|no me sirve)",
+              r"(te has equivocado|te equivocas|eso (esta mal|no es (asi|correcto|verdad))|no es correcto)",
+              r"(preguntaselo|preguntalo|repitelo|hazlo|intentalo|vuelve a intentarlo|repitelo) (otra vez |de nuevo )?"
+              r"(a|con) (opus|claude|el modelo potente|el potente|la ia potente)",
+              r"(mejor )?(preguntaselo a|pregunta a|usa) (opus|el modelo potente)( para eso)?"],
+    categoria="ia", para_ia=False, ejemplos=["esa respuesta está mal", "pregúntaselo a Opus"], prioridad=76,
+)
+def repetir_potente(ctx):
+    o = _orquestador(ctx)
+    if o is None:
+        return _SIN_AUTO
+    anterior = getattr(ctx, "orden_anterior", None) or {}
+    texto = None
+    if anterior.get("via") == "ia" and o.ultima and o.ultima["texto"] == anterior.get("texto"):
+        texto, quien = o.ultima["texto"], o.ultima["modelo"]
+    elif anterior.get("via") == "atajo":
+        # Un atajo aprendido de la IA que resultó estar mal: se olvida y se vuelve a preguntar.
+        from ..core.comandos import normalizar
+
+        ctx.memoria.borrar_atajo(normalizar(ctx._sin_activacion(anterior["texto"])))
+        texto, quien = anterior["texto"], "un atajo aprendido"
+    elif anterior.get("via") in {"regla", "confirmacion"}:
+        return Resultado("Eso lo resolví con una orden directa, sin IA. Dime con otras palabras qué querías y lo intento.",
+                         ok=False, datos={"repeticion": True})
+    if not texto:
+        return Resultado("No tengo ninguna respuesta reciente de la IA que repetir.", ok=False, datos={"repeticion": True})
+    r = o.repetir_potente(texto, ctx._herramienta_ia, anterior=f"la dio {quien}" if quien else "")
+    if r.ok and r.modelo and r.modelo == quien:
+        r.texto = "Lo he revisado otra vez. " + r.texto
+    return Resultado(r.texto, ok=r.ok, datos={"repeticion": True})
+
+
+@comando(
     "estado_ia", "Dice qué modelos de IA hay, cuáles están listos y en qué modo está Jarvis.",
     patrones=[r"(que|cuales) (modelos?|ias?)( de ia)? (tienes|estas usando|usas|hay)",
               r"(estado|como esta) (de )?(la )?ia", r"que modo de ia (tienes|usas)"],

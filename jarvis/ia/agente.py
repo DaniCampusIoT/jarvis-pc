@@ -151,10 +151,13 @@ class Agente:
         self.opciones = opciones or {}
         self.motivo_no_disponible = ""
 
-    def _uso(self, entrada: int, salida: int) -> None:
+    def _uso(self, entrada: int, salida: int, cache_lectura: int = 0, cache_escritura: int = 0) -> None:
+        """``entrada`` son los tokens de entrada sin caché; los leídos o escritos en caché van aparte (otro precio)."""
         if self.al_uso is not None:
             try:
-                self.al_uso(self.etiqueta, int(entrada or 0), int(salida or 0))
+                extra = {"cache_lectura": int(cache_lectura or 0), "cache_escritura": int(cache_escritura or 0)}
+                extra = {k: v for k, v in extra.items() if v}
+                self.al_uso(self.etiqueta, int(entrada or 0), int(salida or 0), **extra)
             except Exception:
                 logging.debug("Contador de uso", exc_info=True)
 
@@ -274,8 +277,23 @@ class AgenteAnthropic(Agente):
     def _contar(self, respuesta) -> None:
         uso = getattr(respuesta, "usage", None)
         if uso is not None:
-            entrada = sum(int(getattr(uso, k, 0) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-            self._uso(entrada, getattr(uso, "output_tokens", 0) or 0)
+            self._uso(getattr(uso, "input_tokens", 0) or 0, getattr(uso, "output_tokens", 0) or 0,
+                      getattr(uso, "cache_read_input_tokens", 0) or 0, getattr(uso, "cache_creation_input_tokens", 0) or 0)
+
+    @staticmethod
+    def _marcar_cache(mensajes: list[dict[str, Any]]) -> None:
+        """Punto de caché móvil al final de la conversación: en cada paso con herramientas, lo ya enviado
+        (herramientas, sistema y pasos anteriores) se lee de la caché a una décima parte del precio."""
+        for m in mensajes:
+            if isinstance(m.get("content"), list):
+                for bloque in m["content"]:
+                    if isinstance(bloque, dict):
+                        bloque.pop("cache_control", None)
+        ultimo = mensajes[-1]
+        if isinstance(ultimo["content"], str):
+            ultimo["content"] = [{"type": "text", "text": ultimo["content"]}]
+        if ultimo["content"] and isinstance(ultimo["content"][-1], dict):
+            ultimo["content"][-1]["cache_control"] = {"type": "ephemeral"}
 
     def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
         if not self.disponible:
@@ -301,6 +319,7 @@ class AgenteAnthropic(Agente):
             while pasos < max_pasos:
                 pasos += 1
                 try:
+                    self._marcar_cache(mensajes)
                     with self.cliente.beta.messages.stream(
                         max_tokens=16000,
                         system=sistema,
@@ -489,7 +508,22 @@ class AgenteOllama(Agente):
                 threading.Thread(target=self._cargar, args=(modelo, 0), name="ollama-libera", daemon=True).start()
             logging.info("Modelo local fuera de la GPU mientras juegas.")
 
-    def _post(self, cuerpo: dict, contar: bool = True) -> dict:
+    def clasificar(self, texto: str, instrucciones: str) -> str | None:
+        """Respuesta de una palabra, rápida (unas décimas con el modelo en la GPU). None si tarda o falla."""
+        if not self.disponible:
+            return None
+        try:
+            datos = self._post({"model": self.modelo, "stream": False, "options": {"num_predict": 4, "temperature": 0},
+                                "messages": [{"role": "system", "content": instrucciones},
+                                             {"role": "user", "content": f"<peticion>{texto}</peticion>"}]},
+                               timeout=float(self.aj.get("ia.enrutador_espera_segundos", 3)))
+            palabra = re.sub(r"[^A-Za-zÁÉÍÓÚáéíóú]", " ", datos.get("message", {}).get("content") or "").split()
+            return palabra[0].upper() if palabra else None
+        except Exception as error:
+            logging.debug("El modelo local no clasificó a tiempo: %s", error)
+            return None
+
+    def _post(self, cuerpo: dict, contar: bool = True, timeout: float = 180) -> dict:
         if cuerpo.get("model") == self.modelo and "keep_alive" not in cuerpo:
             cuerpo = {**cuerpo, "keep_alive": "5m" if self.liberado else self.mantener}
         peticion = urllib.request.Request(
@@ -497,7 +531,7 @@ class AgenteOllama(Agente):
             data=json.dumps(cuerpo).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(peticion, timeout=180) as r:
+        with urllib.request.urlopen(peticion, timeout=timeout) as r:
             datos = json.loads(r.read())
         if contar:
             self._uso(datos.get("prompt_eval_count", 0), datos.get("eval_count", 0))

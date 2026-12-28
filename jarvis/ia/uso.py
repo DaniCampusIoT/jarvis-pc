@@ -64,18 +64,24 @@ class Contador:
         self.guardar(forzar=True)
 
     # ── uso ───────────────────────────────────────────────────────
-    def coste(self, etiqueta: str, entrada: int, salida: int) -> float:
+    def coste(self, etiqueta: str, entrada: int, salida: int, cache_lectura: int = 0, cache_escritura: int = 0) -> float:
+        """Leer de la caché cuesta una décima parte de la entrada normal; escribir en ella, un 25 % más."""
         p_in, p_out = self.precios.get(etiqueta, (0.0, 0.0))
-        return (entrada * p_in + salida * p_out) / 1_000_000
+        return ((entrada + cache_lectura * 0.1 + cache_escritura * 1.25) * p_in + salida * p_out) / 1_000_000
 
-    def sumar(self, etiqueta: str, entrada: int, salida: int) -> None:
+    def sumar(self, etiqueta: str, entrada: int, salida: int, cache_lectura: int = 0, cache_escritura: int = 0) -> None:
         """Lo llaman los modelos tras cada llamada a su API (desde cualquier hilo)."""
-        coste = self.coste(etiqueta, entrada, salida)
+        coste = self.coste(etiqueta, entrada, salida, cache_lectura, cache_escritura)
+        ahorro = self.coste(etiqueta, entrada + cache_lectura + cache_escritura, salida) - coste  # frente a no usar caché
+        entrada += cache_lectura + cache_escritura  # tokens de entrada totales, para mostrar
         hoy = datetime.now().date().isoformat()
         with self._lock:
             fila = self.datos["dias"].setdefault(hoy, {}).setdefault(etiqueta, {"entrada": 0, "salida": 0, "coste": 0.0, "llamadas": 0})
             fila["entrada"] += entrada
             fila["salida"] += salida
+            if cache_lectura or cache_escritura:
+                fila["cache"] = fila.get("cache", 0) + cache_lectura
+                fila["ahorro"] = round(fila.get("ahorro", 0.0) + ahorro, 6)
             fila["coste"] = round(fila["coste"] + coste, 6)
             fila["llamadas"] += 1
         registro = getattr(self._local, "registro", None)
@@ -111,7 +117,7 @@ class Contador:
                 if not dia.startswith(prefijo):
                     continue
                 for etiqueta, f in modelos.items():
-                    t = total.setdefault(etiqueta, {"entrada": 0, "salida": 0, "coste": 0.0, "llamadas": 0})
+                    t = total.setdefault(etiqueta, {"entrada": 0, "salida": 0, "coste": 0.0, "llamadas": 0, "cache": 0, "ahorro": 0.0})
                     for k in t:
                         t[k] += f.get(k, 0)
         return total
@@ -119,6 +125,19 @@ class Contador:
     def por_modelo(self, periodo: str = "mes") -> dict[str, dict]:
         ahora = datetime.now()
         return self._filas(ahora.strftime("%Y-%m-%d") if periodo == "hoy" else ahora.strftime("%Y-%m"))
+
+    def por_dia(self) -> list[dict]:
+        """Gasto de cada día del mes en curso (hasta hoy), con el desglose por modelo."""
+        hoy = datetime.now().date()
+        with self._lock:
+            dias = {d: dict(m) for d, m in self.datos["dias"].items()}
+        salida = []
+        for n in range(1, hoy.day + 1):
+            dia = hoy.replace(day=n).isoformat()
+            modelos = {et: round(f.get("coste", 0.0), 6) for et, f in dias.get(dia, {}).items() if f.get("llamadas")}
+            salida.append({"dia": dia, "coste": round(sum(modelos.values()), 6), "modelos": modelos,
+                           "llamadas": sum(f.get("llamadas", 0) for f in dias.get(dia, {}).values())})
+        return salida
 
     def gasto(self, periodo: str = "mes") -> float:
         return round(sum(f["coste"] for f in self.por_modelo(periodo).values()), 4)

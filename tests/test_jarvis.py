@@ -1461,3 +1461,77 @@ def test_pantalla_breve_por_voz(asistente, monkeypatch, tmp_path):
     assert por_voz == "Pantalla Barra izquierda: navegación. Área principal con el gasto."
     escrito = asistente.procesar("qué pone en mi pantalla", origen="consola", hablar=False)
     assert "voz alta" not in preguntas[-1] and escrito == respuesta
+
+
+def test_esa_respuesta_esta_mal(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch, enrutador_local=False)
+    _ModeloFalso.respuestas = {"rapido": "Lyon tiene 3 habitantes.", "potente": "Lyon tiene unos 520.000 habitantes."}
+    assert "3 habitantes" in asistente.procesar("cuántos habitantes tiene Lyon", hablar=False)
+    assert "520.000" in asistente.procesar("esa respuesta está mal", hablar=False)
+    etiqueta, texto, _, _ = _ModeloFalso.vistos[-1]
+    assert etiqueta == "potente" and texto.startswith("cuántos habitantes tiene Lyon") and "no era correcta" in texto
+    assert o.contador.recientes(1)[0]["ruta"].startswith("repetida")
+    # Repetirlo otra vez sigue refiriéndose a la misma pregunta.
+    assert "Lo he revisado otra vez" in asistente.procesar("pregúntaselo a opus", hablar=False)
+    assert _ModeloFalso.vistos[-1][1].startswith("cuántos habitantes tiene Lyon")
+    # Tras una orden directa no hay respuesta de la IA que repetir.
+    asistente.procesar("qué modelos tienes", hablar=False)
+    assert "orden directa" in asistente.procesar("te has equivocado", hablar=False)
+    # Un atajo aprendido que salió mal se olvida antes de volver a preguntar.
+    asistente.memoria.guardar_atajo("pon algo de jazz", "volumen", {"nivel": 50})
+    asistente.orden_anterior = {"texto": "pon algo de jazz", "via": "atajo"}
+    asistente.procesar("esa respuesta está mal", hablar=False)
+    assert asistente.memoria.buscar_atajo("pon algo de jazz") is None
+
+
+def test_cache_de_claude_y_su_coste(tmp_path):
+    from jarvis.ia.agente import AgenteAnthropic
+    from jarvis.ia.uso import Contador
+
+    mensajes = [{"role": "user", "content": "hola"}, {"role": "assistant", "content": [{"type": "text", "text": "x"}]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "1", "content": "ok"}]}]
+    AgenteAnthropic._marcar_cache(mensajes)
+    assert mensajes[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    mensajes.append({"role": "user", "content": "otra"})
+    AgenteAnthropic._marcar_cache(mensajes)  # el punto se mueve al final: nunca más de uno en los mensajes
+    marcados = [b for m in mensajes if isinstance(m["content"], list) for b in m["content"] if isinstance(b, dict) and "cache_control" in b]
+    assert marcados == [{"type": "text", "text": "otra", "cache_control": {"type": "ephemeral"}}]
+
+    c = Contador(tmp_path / "uso.json", {"opus": (4.0, 20.0)})
+    c.sumar("opus", 1000, 100, cache_lectura=9000)
+    fila = c.por_modelo("hoy")["opus"]
+    # 1000 a precio normal + 9000 a una décima parte + 100 de salida
+    assert fila["coste"] == round((1000 * 4 + 900 * 4 + 100 * 20) / 1e6, 6) and fila["entrada"] == 10000
+    assert fila["cache"] == 9000 and fila["ahorro"] == round(8100 * 4 / 1e6, 6)
+    dias = c.por_dia()
+    assert dias[-1]["coste"] == fila["coste"] and dias[-1]["modelos"] == {"opus": fila["coste"]} and len(dias) == datetime.now().day
+
+
+def test_enrutador_local(asistente, monkeypatch):
+    o = _orquestador(asistente, monkeypatch)
+    local = o.modelos[2].agente
+    consultas = []
+    local.clasificar = lambda texto, instrucciones: consultas.append(texto) or "POTENTE"
+    assert o.decidir("qué me recomiendas para cenar esta noche")[1] == "potente (lo decidió el local)"
+    local.clasificar = lambda texto, instrucciones: consultas.append(texto) or "RAPIDO."
+    assert o.decidir("qué me recomiendas para cenar esta noche")[1] == "rápido"
+    assert o.decidir("hola qué tal")[1] == "rápido" and len(consultas) == 2  # corta: no se consulta
+    assert o.decidir("explícame cómo funciona un motor")[1] == "potente" and len(consultas) == 2  # ya lo dicen las palabras
+    local.liberado = True  # modo juego: no se carga el modelo solo para clasificar
+    assert o.decidir("qué me recomiendas para cenar esta noche")[1] == "rápido" and len(consultas) == 2
+    local.liberado = False
+    asistente.aj.datos["ia"]["enrutador_local"] = False
+    assert o.decidir("qué me recomiendas para cenar esta noche")[1] == "rápido" and len(consultas) == 2
+
+
+def test_ollama_clasifica_con_prisa(asistente):
+    from jarvis.ia.agente import AgenteOllama
+
+    srv = _OllamaFalso(["qwen2.5:14b"])
+    asistente.aj.datos["ia"].update(ollama_url=srv.url, ollama_modelo="qwen2.5:14b")
+    a = AgenteOllama(asistente.aj, [], lambda t: {})
+    assert a.clasificar("hola", "Responde RAPIDO o POTENTE") == "HOLA"
+    p = srv.peticiones[-1]
+    assert p["options"] == {"num_predict": 4, "temperature": 0} and "<peticion>hola</peticion>" in p["messages"][1]["content"]
+    srv.srv.shutdown()
+    assert a.clasificar("hola", "x") is None  # sin servidor: no bloquea, devuelve None

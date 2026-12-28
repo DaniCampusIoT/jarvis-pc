@@ -66,6 +66,7 @@ class Asistente:
         self.pendiente: Pendiente | None = None
         self.ultima_respuesta = ""
         self.origen_actual = "consola"
+        self.orden_anterior: dict | None = None  # {"texto", "via"} de la última orden atendida
         self.salir = threading.Event()
         self.servicios: dict[str, Any] = {}  # temporizadores, scheduler, voz...
         self.hablante: str | None = None  # quién dio la última orden por voz, si se reconoce
@@ -272,7 +273,9 @@ class Asistente:
             self.origen_actual = origen
             self.ocupado.set()
             try:
+                anterior = self.orden_anterior
                 res, via = self._procesar(texto, origen, hablar)
+                self.orden_anterior = anterior if res.datos.get("repeticion") else {"texto": texto, "via": via}
             except Exception:
                 # Un fallo en una orden nunca debe tumbar la consola ni la voz.
                 logging.exception("Error procesando %r", texto)
