@@ -1324,3 +1324,39 @@ def test_local_primero(asistente, monkeypatch):
     assert o.responder("explícame la relatividad", lambda n, a: "").modelo == "potente"
     assert "local va primero" in asistente.procesar("qué modelos tienes")
     assert "vuelven" in asistente.procesar("quita el modelo local primero") and not o.local_primero
+
+
+def test_whisper_pasa_al_procesador_si_falla_la_gpu(asistente):
+    import numpy as np
+
+    from jarvis.io.voz_entrada import EntradaVoz, precargar_cuda
+
+    precargar_cuda()  # sin paquetes nvidia no carga nada y no falla
+
+    class Seg:
+        text, no_speech_prob, avg_logprob = " pon música", 0.0, -0.2
+
+    class Info:
+        language, language_probability = "es", 0.99
+
+    cargas = []
+
+    class WhisperFalso:
+        def __init__(self, modelo, device, compute_type):
+            cargas.append((device, compute_type))
+            self.device = device
+
+        def transcribe(self, audio, **k):
+            if self.device == "cuda":
+                raise RuntimeError("Library libcublas.so.12 is not found or cannot be loaded")
+            return iter([Seg()]), Info()
+
+    v = EntradaVoz.__new__(EntradaVoz)
+    v.aj = asistente.aj
+    v._WhisperModel = WhisperFalso
+    v._cargar_whisper("cuda")
+    v._grabar = lambda espera: [b"\x00\x00" * 1280] * 10
+    v._guardar_wav = lambda bloques, ruta: ruta
+    v._a_float32 = lambda bloques: np.zeros(12800, dtype=np.float32)
+    assert v._grabar_y_transcribir() == "pon música"
+    assert cargas == [("cuda", "int8"), ("cpu", "int8")] and v.dispositivo_whisper == "cpu"

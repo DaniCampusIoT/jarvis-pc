@@ -8,7 +8,7 @@ voz:
   vosk_modelo: models/vosk-model-small-es-0.42
   palabras_activacion: [jarvis, oye jarvis, hey jarvis]
   whisper_modelo: small        # tiny | base | small | medium | large-v3
-  whisper_device: cpu          # cuda si tienes GPU NVIDIA
+  whisper_device: cpu          # cuda con GPU NVIDIA (pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"); si falla, usa la CPU
   umbral_silencio_rms: 300     # sube si corta antes de tiempo, baja si no corta
   seguimiento_segundos: 6      # tras responder, escucha sin "oye Jarvis" (0 = no); "gracias" cierra la conversación
   interrumpir: true            # di "Jarvis" mientras habla para cortarle
