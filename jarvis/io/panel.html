@@ -150,6 +150,14 @@ ul.lista .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis
 .tooltip { position: fixed; z-index: 1000; pointer-events: none; padding: 6px 9px; border-radius: 8px; font-size: 12px;
   background: rgba(14,16,21,.95); border: 1px solid var(--cristal-borde); box-shadow: var(--sombra); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tooltip b { color: var(--texto); } .tooltip span { color: var(--texto-2); }
+.barras-dia { position: relative; height: 170px; }
+.barras-dia svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.barras-dia .barra { fill: var(--acento); }
+.barras-dia .columna:hover .barra, .barras-dia .columna:focus .barra { fill: #5aa5f5; }
+.barras-dia .columna { outline: none; cursor: default; }
+.barras-dia .rejilla-h { stroke: var(--rejilla); stroke-width: 1; }
+.barras-dia .base { stroke: var(--texto-3); stroke-width: 1; }
+.barras-dia text { fill: var(--texto-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 .medidores { display: grid; gap: 12px; }
 .medidor { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; align-items: center; gap: 12px; }
@@ -419,6 +427,8 @@ details.pasos ol { margin: 6px 0 0; padding-left: 18px; font: 12px/1.6 var(--mon
             <div class="medidores" id="ia-por-modelo" style="margin-top:14px"></div></div></div>
         <div class="cristal tarjeta c7"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Modelos</h2></div>
           <div class="cuerpo"><table class="tabla"><thead><tr><th>Modelo</th><th>Papeles</th><th>Estado</th><th style="text-align:right">Llamadas</th><th style="text-align:right">Coste</th></tr></thead><tbody id="ia-modelos"></tbody></table></div></div>
+        <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Gasto por día</h2><span class="extra" id="ia-dia-extra"></span></div>
+          <div class="cuerpo"><div class="barras-dia" id="ia-dias"></div></div></div>
         <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Últimas peticiones</h2></div>
           <div class="cuerpo"><table class="tabla"><thead><tr><th>Hora</th><th>Petición</th><th>Ruta</th><th>Modelo</th><th style="text-align:right">Tokens</th><th style="text-align:right">Coste</th><th style="text-align:right">Tiempo</th></tr></thead><tbody id="ia-recientes"></tbody></table></div></div>
       </div>
@@ -1195,7 +1205,8 @@ async function cargarIA() {
   const listos = d.modelos.filter(m => m.listo).length;
   $("ia-extra").textContent = `${listos} de ${d.modelos.length} modelos listos`;
   $("ia-gasto").textContent = dolares(d.gasto_mes);
-  $("ia-gasto-d").textContent = `hoy ${dolares(d.gasto_hoy)}`;
+  $("ia-gasto-d").textContent = `hoy ${dolares(d.gasto_hoy)}` + (d.ahorro_cache_mes > 0.0005 ? ` · la caché ahorró ${dolares(d.ahorro_cache_mes)}` : "");
+  barrasDia($("ia-dias"), d.diario || []);
   const pres = $("ia-presupuesto"); pres.replaceChildren();
   if (d.presupuesto > 0) {
     const r = d.gasto_mes / d.presupuesto;
@@ -1223,6 +1234,51 @@ async function cargarIA() {
     [h("tr", {}, h("td", { colspan: 7, class: "meta" }, "Todavía no hay peticiones a la IA."))]));
 }
 setInterval(() => { if (activa === "ia" && document.visibilityState === "visible") cargarIA(); }, 10000);
+
+/* Gasto por día del mes: una serie (barras finas ancladas a la base), rejilla suave, tooltip con el desglose. */
+function barrasDia(caja, dias) {
+  if (!caja || caja.offsetParent === null) return;
+  const w = caja.clientWidth, alto = caja.clientHeight; if (!w || !alto) return;
+  const total = dias.reduce((t, d) => t + d.coste, 0), activos = dias.filter(d => d.coste > 0);
+  $("ia-dia-extra").textContent = activos.length ? `media ${dolares(total / activos.length)} los días con uso` : "";
+  if (!activos.length) { caja.replaceChildren(h("p", { class: "meta", style: "margin:0" }, "Aún no hay gasto este mes.")); return; }
+  const izq = 52, abajo = 20, arriba = 8, alturaUtil = alto - abajo - arriba;
+  const tope = (() => { const m = Math.max(...dias.map(d => d.coste)); const e = 10 ** Math.floor(Math.log10(m)); return Math.ceil(m / e) * e; })();
+  const enDias = new Date(new Date(dias[0].dia).getFullYear(), new Date(dias[0].dia).getMonth() + 1, 0).getDate();
+  const ancho = (w - izq) / enDias, barra = Math.max(3, Math.min(18, ancho - 4));
+  const y = v => arriba + alturaUtil - (v / tope) * alturaUtil;
+  const svg = s("svg", { viewBox: `0 0 ${w} ${alto}`, role: "img", "aria-label": `Gasto por día: ${dolares(total)} en ${activos.length} días con uso` });
+  for (const t of [0, tope / 2, tope]) {
+    svg.append(s("line", { class: t ? "rejilla-h" : "base", x1: izq, x2: w, y1: y(t), y2: y(t) }));
+    const dec = Math.max(2, 1 - Math.floor(Math.log10(tope / 2)));
+    const et = s("text", { x: izq - 8, y: y(t) + 4, "text-anchor": "end" });
+    et.textContent = t ? t.toLocaleString("es-ES", { minimumFractionDigits: dec, maximumFractionDigits: dec }) + " $" : "0 $"; svg.append(et);
+  }
+  const hoy = dias.length;
+  for (const n of [1, 8, 15, 22, enDias >= 29 ? 29 : null, hoy].filter((v, i, a) => v && a.indexOf(v) === i && (v === hoy || Math.abs(v - hoy) > 2))) {
+    const et = s("text", { x: izq + (n - .5) * ancho, y: alto - 4, "text-anchor": "middle" }); et.textContent = n === hoy ? "hoy" : n; svg.append(et);
+  }
+  dias.forEach((d, i) => {
+    const cx = izq + (i + .5) * ancho, x = cx - barra / 2, yb = y(d.coste), alt = y(0) - yb;
+    const col = s("g", { class: "columna", tabindex: d.coste > 0 ? 0 : -1 });
+    if (alt > .5) {
+      const r = Math.min(4, barra / 2, alt);  // extremo redondeado arriba, base recta en el eje
+      col.append(s("path", { class: "barra", d: `M${x} ${y(0)} V${yb + r} Q${x} ${yb} ${x + r} ${yb} H${x + barra - r} Q${x + barra} ${yb} ${x + barra} ${yb + r} V${y(0)} Z` }));
+    }
+    col.append(s("rect", { x: izq + i * ancho, y: arriba, width: ancho, height: alturaUtil, fill: "transparent" }));  // zona de hover amplia
+    const fecha = new Date(d.dia).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+    const mostrar_ = ev => {
+      const desglose = Object.entries(d.modelos).sort((a, b) => b[1] - a[1]).map(([m, c]) => h("div", {}, h("span", {}, `${m} `), dolares(c)));
+      tooltip.replaceChildren(h("div", {}, h("b", {}, `${fecha} · ${dolares(d.coste)}`)), h("div", {}, h("span", {}, `${d.llamadas} llamadas`)), ...desglose);
+      const r = ev.clientX ? { x: ev.clientX, y: ev.clientY } : (() => { const b = col.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top }; })();
+      tooltip.style.display = ""; tooltip.style.left = (r.x + 14) + "px"; tooltip.style.top = (r.y - 34) + "px";
+    };
+    col.addEventListener("pointermove", mostrar_); col.addEventListener("focus", mostrar_);
+    for (const e of ["pointerleave", "blur"]) col.addEventListener(e, () => { tooltip.style.display = "none"; });
+    svg.append(col);
+  });
+  caja.replaceChildren(svg);
+}
 
 /* ── Mantenimiento ────────────────────────────────────────────────────────── */
 const tam = b => fmtBytes(b);

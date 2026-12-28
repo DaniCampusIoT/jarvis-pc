@@ -176,10 +176,17 @@ hay red, prueba el siguiente; tres fallos seguidos lo apartan cinco minutos.
   GPU y vuelve al salir (`ia.liberar_gpu_en_juego`).
 - "Activa la privacidad estricta": correo, documentos y contactos solo los ve el modelo local, y a
   los de la nube no les llegan esas herramientas ni tus recuerdos.
+- "Esa respuesta está mal" / "pregúntaselo a Opus": repite tu última pregunta con el modelo potente
+  (si la resolvió un atajo aprendido, lo olvida). Lo privado se repite con el modelo local.
+- Cuando las palabras clave no dejan claro si una petición necesita pensar, lo decide en unas décimas
+  tu modelo local (gratis y sin salir del PC); si tarda más de 3 s o está en modo juego, no se consulta
+  (`ia.enrutador_local`, `ia.enrutador_espera_segundos`).
+- Con Claude, las herramientas, el sistema y los pasos anteriores se reutilizan de la caché (a una
+  décima parte del precio); el gasto lo tiene en cuenta y el panel muestra lo ahorrado.
 - "¿Qué modelos tienes?", "¿cuánto llevo gastado en IA?". Con `ia.presupuesto_mensual_usd` te avisa
   al 80 % y, al llegar, solo usa modelos gratuitos o el local.
-- Pestaña **IA** del panel: modo, privacidad, gasto por modelo, estado de cada modelo y qué modelo
-  respondió a cada petición.
+- Pestaña **IA** del panel: modo, privacidad, gasto por modelo y por día, estado de cada modelo y qué
+  modelo respondió a cada petición.
 
 Para Gemini hace falta una clave de API de Google AI Studio (https://aistudio.google.com/apikey;
 tiene nivel gratuito), en `.env` como `GEMINI_API_KEY=...`. La suscripción de la app de Gemini no

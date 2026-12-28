@@ -105,6 +105,10 @@ DEFAULTS: dict[str, Any] = {
         "ollama_mantener": -1,
         "ollama_precargar": True,      # cargarlo al arrancar Jarvis
         "liberar_gpu_en_juego": True,  # soltarlo de la GPU en modo juego y recargarlo al salir
+        # Si las palabras clave no lo dejan claro, el modelo local decide si hace falta el potente.
+        "enrutador_local": True,
+        "enrutador_min_palabras": 5,
+        "enrutador_espera_segundos": 3,
         "max_pasos_herramientas": 8,
         "historial_turnos": 10,
         # Guarda como atajo local las frases que la IA resolvió con una

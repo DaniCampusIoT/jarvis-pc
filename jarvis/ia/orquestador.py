@@ -60,6 +60,11 @@ HERRAMIENTA_SENSIBLE = re.compile(
 FALLOS_TEXTO = ("No he podido", "No tengo conexión", "No tengo una IA", "El modelo de visión local", "La clave",
                 "He superado", "El servicio de IA")
 PAUSA_SEGUNDOS = 300
+CLASIFICAR = ("Decide qué modelo debe atender la petición de un asistente de voz. Responde solo con una palabra:\n"
+              "RAPIDO si es una orden o pregunta sencilla (abrir algo, poner música, la hora, el tiempo, un dato "
+              "concreto, una conversación corta).\n"
+              "POTENTE si pide razonar, analizar, comparar, redactar, planificar, programar, aconsejar con matices "
+              "o varios pasos difíciles.")
 
 
 @dataclass
@@ -110,6 +115,7 @@ class Orquestador(Agente):
         self._forzar_disponible: bool | None = None
         super().__init__(ajustes, herramientas, contexto, **kwargs)
         self._lock = threading.Lock()
+        self.ultima: dict | None = None  # última petición que respondió la IA (para "esa respuesta está mal")
         self.modelos: list[Modelo] = []
         for entrada in catalogo_por_defecto(ajustes):
             proveedor = str(entrada.get("proveedor", "")).lower()
@@ -226,7 +232,26 @@ class Orquestador(Agente):
                                                              (modo == "auto" and (COMPLEJA.search(norm) or len(norm.split()) > 30))))
         if potente:
             return self.cadena(["potente", "rapido", "local"]), "potente"
+        if forzado is None and modo == "auto" and self.clasificar(texto) == "potente":
+            return self.cadena(["potente", "rapido", "local"]), "potente (lo decidió el local)"
         return self.cadena(["rapido", "potente", "local"]), "rápido"
+
+    def clasificar(self, texto: str) -> str | None:
+        """El modelo local (gratis, privado y en la GPU) decide si la petición necesita el modelo potente,
+        cuando las palabras clave no lo dejan claro. None si no se consulta o no responde a tiempo."""
+        if not self.aj.get("ia.enrutador_local", True) or len(normalizar(texto).split()) < int(self.aj.get("ia.enrutador_min_palabras", 5)):
+            return None
+        if not any("rapido" not in m.roles for m in self.cadena(["potente"], completar=False)):
+            return None  # no hay un modelo potente distinto al que mandarla
+        for m in self.cadena(["local"], solo_local=True, completar=False):
+            clasificar = getattr(m.agente, "clasificar", None)
+            if clasificar is None or getattr(m.agente, "liberado", False):
+                continue  # en modo juego no se carga el modelo solo para esto
+            juicio = clasificar(texto, CLASIFICAR)
+            if juicio:
+                logging.info("IA: el modelo local ve la petición %s", juicio)
+                return "potente" if juicio.upper().startswith("POTENTE") else "rapido"
+        return None
 
     def _herramientas_de(self, m: Modelo, escalable: bool) -> list[dict]:
         lista = self._herramientas
@@ -255,7 +280,18 @@ class Orquestador(Agente):
     # ── interfaz de Agente ────────────────────────────────────────
     def responder(self, texto: str, ejecutar: EjecutarHerramienta, al_fragmento: AlFragmento | None = None) -> RespuestaIA:
         texto_ia, forzado = self.quitar_prefijo(texto)
+        return self._responder(texto, texto_ia, forzado, ejecutar, al_fragmento)
+
+    def repetir_potente(self, texto: str, ejecutar: EjecutarHerramienta, anterior: str = "") -> RespuestaIA:
+        """Vuelve a hacer una petición con el modelo potente porque la respuesta no convenció al usuario."""
+        nota = (f"{texto}\n\n(El usuario dice que la respuesta anterior a esta petición"
+                f"{f' ({anterior})' if anterior else ''} no era correcta. Revísalo con cuidado y vuelve a resolverlo.)")
+        return self._responder(texto, nota, "potente", ejecutar, None, extra="repetida")
+
+    def _responder(self, texto: str, texto_ia: str, forzado: str | None, ejecutar: EjecutarHerramienta,
+                   al_fragmento: AlFragmento | None, extra: str = "") -> RespuestaIA:
         modelos, ruta = self.decidir(texto_ia, forzado)
+        ruta = f"{extra}: {ruta}" if extra else ruta
         registro = self.contador.empezar(texto)
         if not modelos:
             self.contador.terminar(registro, "", False, ruta)
@@ -304,6 +340,7 @@ class Orquestador(Agente):
 
         assert respuesta is not None
         respuesta.modelo = usado.etiqueta if usado else ""
+        self.ultima = {"texto": texto, "modelo": respuesta.modelo, "ruta": ruta}
         self.contador.terminar(registro, respuesta.modelo, respuesta.ok, ruta)
         if usado is not None:
             respuesta.texto += self._aviso()
@@ -388,6 +425,8 @@ class Orquestador(Agente):
             "presupuesto": self.presupuesto,
             "gasto_mes": self.contador.gasto("mes"),
             "gasto_hoy": self.contador.gasto("hoy"),
+            "ahorro_cache_mes": round(sum(f.get("ahorro", 0.0) for f in self.contador.por_modelo("mes").values()), 4),
+            "diario": self.contador.por_dia(),
             "modelos": [{
                 "nombre": m.etiqueta, "proveedor": m.proveedor, "roles": m.roles, "local": m.local, "gratis": m.gratis,
                 "modelo": getattr(m.agente, "modelo", "") if m.usable() and m.proveedor != "openai" else m.config.get("modelo", ""),
