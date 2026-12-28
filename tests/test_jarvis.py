@@ -1449,3 +1449,15 @@ def test_vision_local_primero(asistente, monkeypatch, tmp_path):
     o.contador.fijar_privacidad(True)
     assert "ollama pull" in o.ver_imagen(captura, "qué pone")
     srv.srv.shutdown()
+
+
+def test_pantalla_breve_por_voz(asistente, monkeypatch, tmp_path):
+    preguntas = []
+    respuesta = "**Pantalla**\n1. **Barra izquierda**: navegación.\n2. Área principal con el gasto."
+    monkeypatch.setattr(asistente.agente, "ver_imagen", lambda ruta, p: preguntas.append(p) or respuesta, raising=False)
+    monkeypatch.setattr(asistente.plataforma, "captura", lambda carpeta: tmp_path / "c.png", raising=False)
+    por_voz = asistente.procesar("qué pone en mi pantalla", origen="voz", hablar=False)
+    assert "voz alta" in preguntas[-1] and preguntas[-1].startswith("qué pone en mi pantalla")
+    assert por_voz == "Pantalla Barra izquierda: navegación. Área principal con el gasto."
+    escrito = asistente.procesar("qué pone en mi pantalla", origen="consola", hablar=False)
+    assert "voz alta" not in preguntas[-1] and escrito == respuesta
