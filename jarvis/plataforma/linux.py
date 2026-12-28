@@ -100,7 +100,49 @@ class PlataformaLinux(Plataforma):
     def abrir(self, objetivo) -> None:
         lanzar(["xdg-open", str(objetivo)])
 
+    @staticmethod
+    def _wayland() -> bool:
+        return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(os.environ.get("WAYLAND_DISPLAY"))
+
+    @staticmethod
+    def _gdbus(destino: str, objeto: str, metodo: str, *args: str) -> str | None:
+        """Llama a un método D-Bus de la sesión; devuelve la salida en texto (GVariant) o None."""
+        if not existe("gdbus"):
+            return None
+        r = ejecutar(["gdbus", "call", "--session", "--dest", destino, "--object-path", objeto, "--method", metodo, *args],
+                     comprobar=False, timeout=3)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    def _window_calls(self, metodo: str, *args: str):
+        """Extensión de GNOME «Window Calls»: única forma de ver y mover ventanas Wayland en GNOME."""
+        import ast
+        import json as _json
+
+        salida = self._gdbus("org.gnome.Shell", "/org/gnome/Shell/Extensions/Windows",
+                             f"org.gnome.Shell.Extensions.Windows.{metodo}", *args)
+        if salida is None:
+            return None
+        try:
+            valor = ast.literal_eval(salida)
+            valor = valor[0] if isinstance(valor, tuple) and valor else valor
+            return _json.loads(valor) if isinstance(valor, str) and valor[:1] in "[{" else valor
+        except (ValueError, SyntaxError):
+            return None
+
     def listar_ventanas(self) -> list[dict] | None:
+        if self._wayland():
+            lista = self._window_calls("List")
+            if isinstance(lista, list):
+                ventanas = []
+                for v in lista:
+                    if v.get("in_current_workspace") is False:
+                        continue
+                    d = self._window_calls("Details", str(v["id"])) or {}
+                    ventanas.append({"id": f"wc:{v['id']}", "clase": str(v.get("wm_class") or "").lower(),
+                                     "titulo": str(d.get("title") or v.get("title") or ""),
+                                     "x": int(d.get("x", 0)), "y": int(d.get("y", 0)),
+                                     "w": int(d.get("width", 0)), "h": int(d.get("height", 0))})
+                return ventanas
         if not existe("wmctrl"):
             return None
         ventanas = []
@@ -114,6 +156,12 @@ class PlataformaLinux(Plataforma):
         return ventanas
 
     def mover_ventana(self, ident, x: int, y: int, w: int, h: int) -> None:
+        if str(ident).startswith("wc:"):
+            n = str(ident)[3:]
+            self._window_calls("Unmaximize", n)
+            self._window_calls("MoveResize", n, str(x), str(y), str(w), str(h))
+            self._window_calls("Activate", n)
+            return
         if not existe("wmctrl"):
             raise NoSoportado("Para colocar ventanas instala wmctrl: sudo apt install wmctrl")
         ejecutar(["wmctrl", "-ir", str(ident), "-b", "remove,maximized_vert,maximized_horz,fullscreen"], comprobar=False)
@@ -128,6 +176,16 @@ class PlataformaLinux(Plataforma):
         return tuple(numeros) if len(numeros) == 4 else None
 
     def segundos_inactivo(self) -> float | None:
+        if self._wayland():
+            # En Wayland, X11 no se entera de tu ratón: se pregunta al escritorio (GNOME o KDE).
+            for destino, objeto, metodo in (
+                    ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor.GetIdletime"),
+                    ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver.GetSessionIdleTime")):
+                salida = self._gdbus(destino, objeto, metodo)
+                numeros = re.findall(r"\d+", re.sub(r"uint\d+", "", salida or ""))
+                if numeros:
+                    return int(numeros[-1]) / 1000
+            return None
         # Extensión XScreenSaver de X11 (libXss), sin programas extra; si no, xprintidle.
         try:
             import ctypes
@@ -161,6 +219,8 @@ class PlataformaLinux(Plataforma):
         return None
 
     def pantalla_bloqueada(self) -> bool:
+        if "true" in (self._gdbus("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver.GetActive") or ""):
+            return True
         sesion = os.environ.get("XDG_SESSION_ID")
         if not sesion or not existe("loginctl"):
             return False

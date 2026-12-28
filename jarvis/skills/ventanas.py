@@ -31,7 +31,17 @@ def colocar_ventanas(ctx, frase: str):
     except (RuntimeError, NoSoportado) as error:
         return Resultado(str(error), ok=False)
     if not hechas:
-        return Resultado(f"No encuentro abierta: {', '.join(faltan)}.", ok=False)
+        import os
+
+        vistas = sorted({v["clase"] for v in (ctx.plataforma.listar_ventanas() or []) if v["clase"]})
+        texto = f"No encuentro abierta: {', '.join(faltan)}."
+        if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
+            texto += (" Estás en Wayland: solo veo las ventanas que van por XWayland"
+                      f"{' (' + ', '.join(vistas) + ')' if vistas else ''}. Para colocar todas, instala la extensión de GNOME "
+                      "«Window Calls» o entra en la sesión «Ubuntu sobre Xorg».")
+        elif vistas:
+            texto += f" Veo: {', '.join(vistas)}."
+        return Resultado(texto, ok=False)
     return "Colocado." + (f" No encuentro: {', '.join(faltan)}." if faltan else "")
 
 
