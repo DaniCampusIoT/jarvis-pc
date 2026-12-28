@@ -2,11 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
-import sys
-import threading
-
 from ..core.comandos import Resultado, comando
 from ..core.mantenimiento import Mantenimiento, candidatos_limpieza, limpiar, tamano
 
@@ -87,32 +82,18 @@ def ver_actualizaciones(ctx):
     if not n:
         return "Está todo actualizado."
     detalle = "; ".join(f"{k}: {len(v)} ({', '.join(v[:4])}{'…' if len(v) > 4 else ''})" for k, v in pendientes.items() if v)
-    pista = " Di «actualiza todo» y lo hago." if sys.platform == "win32" or pendientes.get("flatpak") else ""
-    if pendientes.get("apt"):
-        pista += " Las de apt necesitan tu contraseña: sudo apt upgrade."
-    return f"Hay {n} actualizaciones: {detalle}.{pista}"
+    return f"Hay {n} actualizaciones: {detalle}. Di «actualiza todo» y las instalo."
 
 
 @comando(
-    "actualizar_todo", "Instala las actualizaciones que no necesitan contraseña de administrador (winget en Windows, Flatpak en Linux).",
+    "actualizar_todo", "Instala las actualizaciones pendientes del sistema y las apps (apt, snap, Flatpak o winget). "
+    "Las de administrador las autoriza el usuario en la ventana de contraseña del sistema.",
     patrones=[r"(actualiza|instala las actualizaciones de) (todo|todas las apps|las apps|el pc|el ordenador)"],
     categoria="sistema", peligroso=True, ejemplos=["actualiza todo"], prioridad=72,
 )
 def actualizar_todo(ctx):
-    if sys.platform == "win32" and shutil.which("winget"):
-        cmd = ["winget", "upgrade", "--all", "--silent", "--accept-package-agreements", "--accept-source-agreements"]
-    elif shutil.which("flatpak"):
-        cmd = ["flatpak", "update", "-y", "--noninteractive"]
-    else:
-        return Resultado("Aquí las actualizaciones necesitan tu contraseña: sudo apt update && sudo apt upgrade.", ok=False)
-
-    def tarea():
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3 * 3600)
-        ctx.notificar("Actualizaciones instaladas." if r.returncode == 0 else
-                      "Alguna actualización ha fallado; mira el detalle en el gestor de software.", titulo="Actualizaciones")
-
-    threading.Thread(target=tarea, name="actualizar", daemon=True).start()
-    return "Instalando actualizaciones en segundo plano. Te aviso al terminar."
+    lanzada, texto = servicio(ctx).lanzar_actualizacion(lambda t: ctx.notificar(t, titulo="Actualizaciones"))
+    return Resultado(texto, ok=lanzada)
 
 
 @comando(

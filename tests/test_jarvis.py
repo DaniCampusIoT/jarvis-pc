@@ -1535,3 +1535,58 @@ def test_ollama_clasifica_con_prisa(asistente):
     assert p["options"] == {"num_predict": 4, "temperature": 0} and "<peticion>hola</peticion>" in p["messages"][1]["content"]
     srv.srv.shutdown()
     assert a.clasificar("hola", "x") is None  # sin servidor: no bloquea, devuelve None
+
+
+def test_instalar_actualizaciones(asistente, monkeypatch):
+    import subprocess as sp
+    import time as t
+
+    from jarvis.core import mantenimiento as mt
+    from jarvis.skills.mantenimiento import servicio
+
+    monkeypatch.setattr(mt.sys, "platform", "linux")
+    monkeypatch.setattr(mt.shutil, "which", lambda n: f"/usr/bin/{n}" if n in {"pkcon", "snap", "pkexec"} else None)
+    pendientes = {"apt": ["firefox", "libc6"], "snap": ["code"], "flatpak": []}
+    monkeypatch.setattr(mt, "actualizaciones", lambda: dict(pendientes))
+    assert mt.pasos_actualizar(pendientes) == [("apt", ["pkcon", "update", "-y"]), ("snap", ["snap", "refresh"])]
+
+    ejecutadas, codigos, avisos = [], {"pkcon": 0, "snap": 0}, []
+
+    def run(cmd, **k):
+        ejecutadas.append(cmd)
+        if cmd[0] in codigos:
+            pendientes["apt" if cmd[0] == "pkcon" else "snap"] = []
+        return sp.CompletedProcess(cmd, codigos.get(cmd[0], 0), "", "Request dismissed" if codigos.get(cmd[0]) == 126 else "")
+
+    monkeypatch.setattr(mt.subprocess, "run", run)
+    m = servicio(asistente)
+    m.comprobar_actualizaciones()
+
+    def esperar():
+        for _ in range(200):
+            if m.actualizando is None and avisos:
+                return
+            t.sleep(0.01)
+
+    lanzada, texto = m.lanzar_actualizacion(avisos.append)
+    assert lanzada and "apt, snap" in texto and "contraseña" in texto
+    esperar()
+    assert [c[0] for c in ejecutadas] == ["pkcon", "snap"]
+    assert avisos[-1] == "Actualizaciones instaladas (apt, snap)." and m.estado["ultima_actualizacion"]["quedan"] == 0
+
+    # Si se cierra la ventana de contraseña, se dice claramente.
+    pendientes.update(apt=["firefox"])
+    codigos["pkcon"] = 126
+    m.comprobar_actualizaciones()
+    avisos.clear()
+    assert m.lanzar_actualizacion(avisos.append)[0]
+    esperar()
+    assert "apt cancelado: no se autorizó" in avisos[-1]
+    # Desde el panel: el clic es la confirmación.
+    from jarvis.io.api_local import accion_panel, datos_panel
+
+    assert "actualizando" in datos_panel(asistente, "/api/mantenimiento", {})
+    pendientes.update(apt=[], snap=[])
+    m.comprobar_actualizaciones()
+    with pytest.raises(ValueError):
+        accion_panel(asistente, "/api/mantenimiento/actualizar", {})
