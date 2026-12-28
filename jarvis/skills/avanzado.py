@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
+import re
+
 from ..core.comandos import Resultado, comando
 
 
 # ── pantalla ──────────────────────────────────────────────────────
+ORIGENES_VOZ = {"voz", "atajo", "seguimiento"}
+# El modelo de visión (sobre todo el local) no recibe la personalidad de Jarvis: se le dice aquí cómo contestar.
+BREVE_VOZ = ("Responde en español en dos o tres frases cortas, sin listas, títulos ni negritas: se va a leer en voz alta. "
+             "Contesta a lo que se pregunta; no describas toda la pantalla si no hace falta ni añadas conclusiones.")
+CENTRADO = "Responde en español y céntrate en lo que se pregunta."
+
+
+def sin_formato(texto: str) -> str:
+    """Quita el Markdown que se cuele (negritas, títulos, viñetas) para que la voz no lo lea."""
+    texto = re.sub(r"\*\*|__|`", "", texto)
+    texto = re.sub(r"(?m)^\s*(#+\s*|[-*•]\s+|\d+[.)]\s+)", "", texto)
+    return re.sub(r"\s*\n+\s*", " ", texto).strip()
+
+
 @comando(
     "ver_pantalla", "Hace una captura de la pantalla y la analiza con IA para responder una pregunta sobre lo que se ve "
     "(qué pone, resumir la página abierta, explicar un error, traducir...).",
@@ -18,8 +34,10 @@ from ..core.comandos import Resultado, comando
 )
 def ver_pantalla(ctx, pregunta: str = "Describe lo que hay en la pantalla"):
     ruta = ctx.plataforma.captura(ctx.aj.ruta("datos") / "capturas")
+    por_voz = getattr(ctx, "origen_actual", "") in ORIGENES_VOZ
     try:
-        return ctx.agente.ver_imagen(ruta, pregunta)
+        respuesta = ctx.agente.ver_imagen(ruta, f"{pregunta}\n\n{BREVE_VOZ if por_voz else CENTRADO}")
+        return sin_formato(respuesta) if por_voz else respuesta
     finally:
         if not ctx.aj.get("ia.guardar_capturas", False):
             ruta.unlink(missing_ok=True)
