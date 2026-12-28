@@ -197,7 +197,7 @@ class Orquestador(Agente):
         salida: list[Modelo] = []
         for rol in roles:
             del_rol = [m for m in self.modelos if rol in m.roles and vale(m) and m not in salida]
-            if rol == "rapido" and self.local_primero:
+            if rol in {"rapido", "vision"} and self.local_primero:
                 del_rol.sort(key=lambda m: not m.local)  # estable: el resto mantiene su orden
             salida += del_rol
         if completar:
@@ -318,10 +318,24 @@ class Orquestador(Agente):
     def _solo_local(self) -> bool:
         return self.contador.modo == "local" or self.privacidad_estricta
 
+    def precargar(self) -> None:
+        for m in self.modelos:
+            if m.local:
+                m.agente.precargar()
+
+    def liberar(self) -> None:
+        for m in self.modelos:
+            if m.local:
+                m.agente.liberar()
+
     def ver_imagen(self, ruta: Path, pregunta: str) -> str:
         registro = self.contador.empezar(pregunta, "visión")
-        ultimo = "No tengo una IA con visión configurada."
-        for m in self.cadena(["vision"], solo_local=self._solo_local(), completar=False) or self.cadena(["local"], solo_local=True):
+        solo_local = self._solo_local()
+        ultimo = ("No tengo un modelo de visión local instalado (por ejemplo: ollama pull qwen2.5vl:7b)."
+                  if solo_local else "No tengo una IA con visión configurada.")
+        cadena = self.cadena(["vision"], solo_local=solo_local, completar=False) or self.cadena(["local"], solo_local=True)
+        # Un modelo local sin su modelo de visión instalado no cuenta (y no se le apunta un fallo por ello).
+        for m in [m for m in cadena if getattr(m.agente, "tiene_vision", True)]:
             texto = m.agente.ver_imagen(ruta, pregunta)
             if not texto.startswith(FALLOS_TEXTO):
                 self._exito(m)

@@ -86,7 +86,7 @@ DEFAULTS: dict[str, Any] = {
              "roles": ["rapido", "revisor", "ejecutor", "vision"], "precio": [0, 0]},
             {"nombre": "claude-opus", "proveedor": "anthropic", "modelo": "claude-opus-5-6", "esfuerzo": "medium",
              "roles": ["potente", "planificador", "vision"], "precio": [4.0, 20.0]},
-            {"nombre": "local", "proveedor": "ollama", "roles": ["local", "rapido", "ejecutor"], "local": True, "precio": [0, 0]},
+            {"nombre": "local", "proveedor": "ollama", "roles": ["local", "rapido", "ejecutor", "vision"], "local": True, "precio": [0, 0]},
         ],
         # Órdenes cortas primero al modelo local (también por voz: "pon el modelo local primero").
         "local_primero": False,
@@ -101,6 +101,10 @@ DEFAULTS: dict[str, Any] = {
         "ollama_url": "http://127.0.0.1:11434",
         "ollama_modelo": "qwen2.5:7b",
         "ollama_modelo_vision": "llava",
+        # Modelo local siempre cargado en la GPU (-1), o un tiempo ("30m"); 0 = descargarlo tras cada uso.
+        "ollama_mantener": -1,
+        "ollama_precargar": True,      # cargarlo al arrancar Jarvis
+        "liberar_gpu_en_juego": True,  # soltarlo de la GPU en modo juego y recargarlo al salir
         "max_pasos_herramientas": 8,
         "historial_turnos": 10,
         # Guarda como atajo local las frases que la IA resolvió con una

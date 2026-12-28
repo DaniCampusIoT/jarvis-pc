@@ -27,6 +27,7 @@ import base64
 import json
 import logging
 import re
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -203,6 +204,17 @@ class Agente:
     def completar(self, peticion: str, sistema: str | None = None, max_tokens: int = 4000) -> str | None:
         """Texto → texto, sin herramientas ni historial. ``sistema`` None = personalidad de Jarvis. None si falla."""
         return None
+
+    # Modelos locales en la GPU: cargarlos al arrancar y soltarlos mientras juegas.
+    def precargar(self) -> None:
+        pass
+
+    def liberar(self) -> None:
+        pass
+
+    def al_cambiar_situacion(self, situacion: str) -> None:
+        if self.aj.get("ia.liberar_gpu_en_juego", True):
+            (self.liberar if situacion == "juego" else self.precargar)()
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -432,14 +444,54 @@ class AgenteOllama(Agente):
         self.url = (self.opciones.get("url") or self.aj.get("ia.ollama_url", "http://127.0.0.1:11434")).rstrip("/")
         self.modelo = self.modelo_fijo or self.aj.get("ia.ollama_modelo", "qwen2.5:7b")
         self.modelo_vision = self.opciones.get("modelo_vision") or self.aj.get("ia.ollama_modelo_vision", "llava")
+        # keep_alive de Ollama para el modelo de texto: -1 = siempre cargado (si no, lo descarga a los 5 min
+        # y la primera orden tras un rato espera a que vuelva a la GPU). En modo juego se vuelve a lo normal.
+        self.mantener = self.opciones.get("mantener", self.aj.get("ia.ollama_mantener", -1))
+        self.liberado = False
+        self.instalados: set[str] = set()
         try:
-            with urllib.request.urlopen(f"{self.url}/api/tags", timeout=2):
+            with urllib.request.urlopen(f"{self.url}/api/tags", timeout=2) as r:
                 self.disponible = True
+                try:
+                    self.instalados = {m.get("name", "") for m in json.loads(r.read() or b"{}").get("models", [])}
+                except ValueError:
+                    pass
         except Exception:
             self.motivo_no_disponible = "Ollama no está en marcha"
             logging.warning("Ollama no responde en %s: IA local desactivada.", self.url)
 
-    def _post(self, cuerpo: dict) -> dict:
+    def _instalado(self, nombre: str) -> bool:
+        return nombre in self.instalados or f"{nombre}:latest" in self.instalados
+
+    @property
+    def tiene_vision(self) -> bool:
+        return self.disponible and self._instalado(self.modelo_vision)
+
+    def _cargar(self, modelo: str, mantener) -> bool:
+        """Carga (o con 0, descarga) un modelo en Ollama sin pedirle nada: un chat sin mensajes."""
+        try:
+            self._post({"model": modelo, "messages": [], "stream": False, "keep_alive": mantener}, contar=False)
+            return True
+        except Exception as error:
+            logging.debug("Ollama no pudo %s %s: %s", "descargar" if mantener == 0 else "cargar", modelo, error)
+            return False
+
+    def precargar(self) -> None:
+        self.liberado = False
+        if self.disponible and self.aj.get("ia.ollama_precargar", True) and self.mantener not in (0, "0"):
+            threading.Thread(target=self._cargar, args=(self.modelo, self.mantener), name="ollama-precarga", daemon=True).start()
+
+    def liberar(self) -> None:
+        """Suelta la memoria de la GPU (modo juego). Si se usa entretanto, se vuelve a cargar solo un rato."""
+        self.liberado = True
+        if self.disponible:
+            for modelo in {self.modelo, self.modelo_vision}:
+                threading.Thread(target=self._cargar, args=(modelo, 0), name="ollama-libera", daemon=True).start()
+            logging.info("Modelo local fuera de la GPU mientras juegas.")
+
+    def _post(self, cuerpo: dict, contar: bool = True) -> dict:
+        if cuerpo.get("model") == self.modelo and "keep_alive" not in cuerpo:
+            cuerpo = {**cuerpo, "keep_alive": "5m" if self.liberado else self.mantener}
         peticion = urllib.request.Request(
             f"{self.url}/api/chat",
             data=json.dumps(cuerpo).encode("utf-8"),
@@ -447,7 +499,8 @@ class AgenteOllama(Agente):
         )
         with urllib.request.urlopen(peticion, timeout=180) as r:
             datos = json.loads(r.read())
-        self._uso(datos.get("prompt_eval_count", 0), datos.get("eval_count", 0))
+        if contar:
+            self._uso(datos.get("prompt_eval_count", 0), datos.get("eval_count", 0))
         return datos
 
     def ver_imagen(self, ruta: Path, pregunta: str) -> str:
@@ -460,6 +513,10 @@ class AgenteOllama(Agente):
             return (datos.get("message", {}).get("content") or "").strip() or "No veo nada destacable."
         except (urllib.error.URLError, TimeoutError):
             return f"El modelo de visión local ({modelo}) no responde."
+        finally:
+            # Si no caben los dos en la GPU, Ollama pudo sacar el de texto para meter el de visión.
+            if modelo != self.modelo and not self.liberado:
+                self.precargar()
 
     def completar(self, peticion: str, sistema: str | None = None, max_tokens: int = 4000) -> str | None:
         if not self.disponible:
