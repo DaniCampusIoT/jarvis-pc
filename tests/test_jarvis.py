@@ -1977,3 +1977,23 @@ def test_wayland_gnome_ventanas_e_inactividad(monkeypatch):
                                     "x": 10, "y": 20, "w": 800, "h": 600}]
     p.mover_ventana("wc:42", 0, 0, 960, 1050)
     assert ("MoveResize", ("42", "0", "0", "960", "1050")) in llamadas
+
+
+def test_varias_ordenes_en_una_frase(asistente, monkeypatch):
+    from jarvis.core.comandos import REGISTRO
+
+    hechas = []
+    for nombre in ("abrir_app", "spotify", "colocar_ventanas", "dictar", "crear_recordatorio"):
+        cmd = REGISTRO.obtener(nombre)
+        if cmd is not None:
+            monkeypatch.setattr(cmd, "funcion", lambda ctx, _n=nombre, **k: hechas.append((_n, k)) or f"{_n} ok.")
+    respuesta = asistente.procesar("abre spotify y pon algo de chillout", hablar=False)
+    assert [h[0] for h in hechas] == ["abrir_app", "spotify"]
+    assert respuesta == "abrir_app ok. spotify ok."
+    hechas.clear()
+    asistente.procesar("firefox a la izquierda y vs code a la derecha", hablar=False)
+    assert [h[0] for h in hechas] == ["colocar_ventanas"]  # una sola orden que entiende la frase entera
+    hechas.clear()
+    asistente.procesar("escribe hola y adiós", hablar=False)
+    assert [h[0] for h in hechas] == ["dictar"]  # «adiós» solo no es una orden aparte
+    assert asistente._dividir("recuérdame comprar pan y leche") is None

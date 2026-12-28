@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -269,6 +270,29 @@ class Asistente:
         return res.texto
 
     # ── punto de entrada ──────────────────────────────────────────
+    _SEPARADOR = re.compile(r",? (?:y (?:luego |despues |tambien )?|luego |despues |y a continuacion )", re.I)
+
+    def _dividir(self, texto: str) -> list | None:
+        """Parte «A y B» si cada trozo es por sí solo una orden conocida (y no peligrosa). None si no."""
+        from .comandos import normalizar
+
+        t = normalizar(texto)
+        if not self._SEPARADOR.search(t):
+            return None
+        trozos = [x.strip() for x in self._SEPARADOR.split(t) if x.strip()]
+        if len(trozos) < 2 or len(trozos) > 4 or any(len(x.split()) < 2 for x in trozos):
+            return None
+        partes = []
+        for trozo in trozos:
+            hallado = self.registro.emparejar(trozo)
+            if hallado is None or hallado[0].peligroso:
+                return None
+            partes.append(hallado)
+        entero = self.registro.emparejar(texto)
+        if entero is not None and entero[0].nombre == partes[0][0].nombre and all(p[0].nombre == entero[0].nombre for p in partes):
+            return None  # una sola orden que ya entiende la frase entera («firefox a la izquierda y code a la derecha»)
+        return partes
+
     def procesar(self, texto: str, origen: str = "consola", hablar: bool = True) -> str:
         """Procesa una orden y devuelve la respuesta (y la dice si ``hablar``)."""
         with self._lock:
@@ -325,10 +349,25 @@ class Asistente:
             self.memoria.registrar_orden(origen, texto, cmd_nombre, res.datos.get("argumentos"), "confirmacion", res.ok)
             return res, "confirmacion"
 
-        # 2. Reglas rápidas
+        # 2. Varias órdenes en una frase («abre spotify y pon algo de chillout»): por reglas, sin IA
+        partes = self._dividir(self._sin_activacion(texto))
+        if partes:
+            resultados = []
+            for cmd, args in partes:
+                r = self.ejecutar_comando(cmd, args)
+                self.memoria.registrar_orden(origen, texto, cmd.nombre, args, "regla", r.ok)
+                resultados.append(r)
+                if r.datos.get("pendiente") or r.salir:
+                    break
+            final = resultados[-1]
+            final.texto = " ".join(r.texto.strip() for r in resultados if r.texto)
+            final.ok = all(r.ok for r in resultados)
+            return final, "regla"
+
+        # 3. Reglas rápidas
         encontrado = self.registro.emparejar(self._sin_activacion(texto))
         via = "regla"
-        # 3. Atajos aprendidos
+        # 4. Atajos aprendidos
         if encontrado is None:
             atajo = self.memoria.buscar_atajo(orden)
             if atajo and atajo[0] in self.registro:
@@ -343,7 +382,7 @@ class Asistente:
                 self._sugerir_siguiente(cmd.nombre, args, res)
             return res, via
 
-        # 4. IA
+        # 5. IA
         al_fragmento = None
         if hablar and self.hablar_fragmento is not None and self.situacion not in {"reunion", "no_molestar"}:
             al_fragmento = self.hablar_fragmento
