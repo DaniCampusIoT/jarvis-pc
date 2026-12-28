@@ -175,6 +175,11 @@ class Orquestador(Agente):
         return self.contador.privacidad(bool(self.aj.get("ia.privacidad_estricta", False)))
 
     @property
+    def local_primero(self) -> bool:
+        """Órdenes cortas primero al modelo local (gratis y privado); los de la nube, de respaldo."""
+        return bool(self.contador.preferencia("local_primero", bool(self.aj.get("ia.local_primero", False))))
+
+    @property
     def presupuesto(self) -> float:
         return float(self.aj.get("ia.presupuesto_mensual_usd", 0) or 0)
 
@@ -191,7 +196,10 @@ class Orquestador(Agente):
 
         salida: list[Modelo] = []
         for rol in roles:
-            salida += [m for m in self.modelos if rol in m.roles and vale(m) and m not in salida]
+            del_rol = [m for m in self.modelos if rol in m.roles and vale(m) and m not in salida]
+            if rol == "rapido" and self.local_primero:
+                del_rol.sort(key=lambda m: not m.local)  # estable: el resto mantiene su orden
+            salida += del_rol
         if completar:
             salida += [m for m in self.modelos if vale(m) and m not in salida]
         return salida
@@ -362,6 +370,7 @@ class Orquestador(Agente):
         return {
             "modo": self.contador.modo,
             "privacidad_estricta": self.privacidad_estricta,
+            "local_primero": self.local_primero,
             "presupuesto": self.presupuesto,
             "gasto_mes": self.contador.gasto("mes"),
             "gasto_hoy": self.contador.gasto("hoy"),

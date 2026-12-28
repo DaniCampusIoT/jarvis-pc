@@ -49,6 +49,15 @@ class Contador:
         valor = self.datos["preferencias"].get("privacidad_estricta")
         return por_defecto if valor is None else bool(valor)
 
+    def preferencia(self, clave: str, por_defecto):
+        valor = self.datos["preferencias"].get(clave)
+        return por_defecto if valor is None else valor
+
+    def fijar(self, clave: str, valor) -> None:
+        with self._lock:
+            self.datos["preferencias"][clave] = valor
+        self.guardar(forzar=True)
+
     def fijar_privacidad(self, valor: bool) -> None:
         with self._lock:
             self.datos["preferencias"]["privacidad_estricta"] = bool(valor)

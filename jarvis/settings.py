@@ -88,6 +88,8 @@ DEFAULTS: dict[str, Any] = {
              "roles": ["potente", "planificador", "vision"], "precio": [4.0, 20.0]},
             {"nombre": "local", "proveedor": "ollama", "roles": ["local", "rapido", "ejecutor"], "local": True, "precio": [0, 0]},
         ],
+        # Órdenes cortas primero al modelo local (también por voz: "pon el modelo local primero").
+        "local_primero": False,
         # Lo personal (correo, documentos, contactos...) solo lo ve el modelo local.
         "privacidad_estricta": False,
         # Límite de gasto en IA al mes (0 = sin límite). Al llegar, solo modelos gratuitos.

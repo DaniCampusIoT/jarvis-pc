@@ -409,6 +409,7 @@ details.pasos ol { margin: 6px 0 0; padding-left: 18px; font: 12px/1.6 var(--mon
         <div class="cristal tarjeta c12"><div class="titulo"><div class="luces"><i></i><i></i><i></i></div><h2>Cómo elige el modelo</h2><span class="extra" id="ia-extra"></span></div>
           <div class="cuerpo" style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between">
             <div class="segmentos" id="ia-modos" role="group" aria-label="Modo de la IA"></div>
+            <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="ia-local-primero"> Local primero <span class="meta">(órdenes cortas a Ollama)</span></label>
             <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="ia-privacidad"> Privacidad estricta <span class="meta">(lo personal solo lo ve el modelo local)</span></label>
             <p class="meta" id="ia-explica" style="flex-basis:100%;margin:0"></p>
           </div></div>
@@ -1157,6 +1158,7 @@ const dolares = v => v < 0.01 && v > 0 ? "<0,01 $" : v.toLocaleString("es-ES", {
 const miles = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " M" : n >= 1e3 ? Math.round(n / 1e3) + " k" : String(n);
 for (const [id, nombre] of MODOS_IA) $("ia-modos").append(h("button", { "data-modo": id, "aria-pressed": "false", onclick: () => cambiarIA({ modo: id }) }, nombre));
 $("ia-privacidad").onchange = e => cambiarIA({ privacidad: e.target.checked });
+$("ia-local-primero").onchange = e => cambiarIA({ local_primero: e.target.checked });
 async function cambiarIA(cuerpo) {
   try { aviso((await api("/api/ia", "POST", cuerpo)).respuesta); } catch (e) { aviso(e.message, true); }
   cargarIA();
@@ -1170,11 +1172,12 @@ async function cargarIA() {
   if (!d.auto) {
     $("ia-extra").textContent = d.ia ? `Un solo modelo: ${d.nombre}` : "Sin IA configurada";
     $("ia-explica").textContent = "Para usar varios modelos a la vez pon «proveedor: auto» en la sección ia de config.yaml y reinicia Jarvis.";
-    for (const b of $("ia-modos").children) b.disabled = true; $("ia-privacidad").disabled = true;
+    for (const b of $("ia-modos").children) b.disabled = true; $("ia-privacidad").disabled = true; $("ia-local-primero").disabled = true;
     return;
   }
   for (const b of $("ia-modos").children) { b.disabled = false; b.setAttribute("aria-pressed", b.dataset.modo === d.modo); }
   $("ia-privacidad").disabled = false; $("ia-privacidad").checked = d.privacidad_estricta;
+  $("ia-local-primero").disabled = false; $("ia-local-primero").checked = d.local_primero;
   $("ia-explica").textContent = MODOS_IA.find(m => m[0] === d.modo)[2];
   const listos = d.modelos.filter(m => m.listo).length;
   $("ia-extra").textContent = `${listos} de ${d.modelos.length} modelos listos`;
