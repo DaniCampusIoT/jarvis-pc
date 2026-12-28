@@ -30,6 +30,19 @@ def estado_sistema(ctx):
     bateria = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
     if bateria:
         texto += f" Batería al {bateria.percent:.0f} por ciento{', cargando' if bateria.power_plugged else ''}."
+    from ..core.avisos_pc import TEMPORALES, _nvidia, carpeta_descargas, temperatura_cpu
+
+    t_cpu, t_gpu, uso_gpu = temperatura_cpu(), _nvidia("temperature.gpu"), _nvidia("utilization.gpu")
+    if t_cpu:
+        texto += f" Procesador a {t_cpu:.0f} grados."
+    if t_gpu is not None:
+        texto += f" GPU al {uso_gpu or 0:.0f} por ciento y a {t_gpu:.0f} grados."
+    try:
+        bajando = [p.name for p in carpeta_descargas().iterdir() if p.name.lower().endswith(TEMPORALES)]
+    except OSError:
+        bajando = []
+    if bajando:
+        texto += f" Descargando: {', '.join(bajando[:3])}."
     return texto
 
 

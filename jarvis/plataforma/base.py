@@ -216,6 +216,25 @@ class Plataforma:
         for o in reversed(objetos):
             k.release(o)
 
+    # ── ventanas ──────────────────────────────────────────────────
+    def listar_ventanas(self) -> list[dict] | None:
+        """[{id, clase, titulo, x, y, w, h}] de las ventanas visibles; None si no se puede en este sistema."""
+        return None
+
+    def mover_ventana(self, ident, x: int, y: int, w: int, h: int) -> None:
+        raise NoSoportado("Mover ventanas no está disponible en este sistema.")
+
+    def area_trabajo(self) -> tuple[int, int, int, int] | None:
+        """(x, y, ancho, alto) del escritorio sin paneles."""
+        return None
+
+    def segundos_inactivo(self) -> float | None:
+        """Segundos sin tocar teclado ni ratón (None si no se puede saber)."""
+        return None
+
+    def pantalla_bloqueada(self) -> bool:
+        return False
+
     def titulo_ventana_activa(self) -> str:
         """Título de la ventana que tiene el foco ('' si no se puede saber)."""
         return ""

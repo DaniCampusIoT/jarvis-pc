@@ -148,6 +148,64 @@ class PlataformaWindows(Plataforma):
         user32.EnumWindows(visitar, 0)
         return ventanas
 
+    def listar_ventanas(self) -> list[dict] | None:
+        import ctypes
+        from ctypes import wintypes
+
+        import psutil
+
+        u = ctypes.windll.user32
+        ventanas = []
+
+        def cada(h, _):
+            if not u.IsWindowVisible(h) or u.GetWindowTextLengthW(h) == 0:
+                return True
+            titulo = ctypes.create_unicode_buffer(u.GetWindowTextLengthW(h) + 1)
+            u.GetWindowTextW(h, titulo, len(titulo))
+            r = wintypes.RECT()
+            u.GetWindowRect(h, ctypes.byref(r))
+            pid = wintypes.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            try:
+                clase = psutil.Process(pid.value).name().lower().removesuffix(".exe")
+            except Exception:
+                clase = ""
+            ventanas.append({"id": h, "clase": clase, "titulo": titulo.value, "x": r.left, "y": r.top,
+                             "w": r.right - r.left, "h": r.bottom - r.top})
+            return True
+
+        u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(cada), 0)
+        return ventanas
+
+    def mover_ventana(self, ident, x: int, y: int, w: int, h: int) -> None:
+        import ctypes
+
+        u = ctypes.windll.user32
+        u.ShowWindow(ident, 9)  # SW_RESTORE
+        u.MoveWindow(ident, x, y, w, h, True)
+        u.SetForegroundWindow(ident)
+
+    def area_trabajo(self) -> tuple[int, int, int, int] | None:
+        import ctypes
+        from ctypes import wintypes
+
+        r = wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)  # SPI_GETWORKAREA
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+    def segundos_inactivo(self) -> float | None:
+        try:
+            import ctypes
+
+            class Info(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+            info = Info(ctypes.sizeof(Info), 0)
+            ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
+            return (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000
+        except Exception:
+            return None
+
     def titulo_ventana_activa(self) -> str:
         try:
             import ctypes

@@ -99,7 +99,8 @@ integraciones:
   telegram:                    # token en .env: TELEGRAM_BOT_TOKEN
     activado: false
     chats_permitidos: []       # escribe al bot y te dirá tu chat_id
-    reenviar_avisos: true
+    reenviar_avisos: true      # true | false | ausente (solo cuando no estás delante del PC)
+    # carpeta_fotos: ~/Imágenes/Jarvis   # dónde guarda las fotos que le mandas («guárdala»)
 
 # Perfiles: cada uno sobrescribe lo que quieras y tiene datos y rutinas propias
 # (rutinas.trabajo.yaml). Cambia con "cambia al perfil trabajo" o --perfil trabajo.

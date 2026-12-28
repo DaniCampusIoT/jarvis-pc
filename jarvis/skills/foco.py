@@ -53,3 +53,22 @@ def estadisticas_foco(ctx):
     if e["racha_dias"] > 1:
         texto += f"; {e['racha_dias']} días seguidos"
     return texto + "."
+
+
+@comando(
+    "ausente", "Modo ausente: el usuario se va (avisos solo al móvil, sin voz) o vuelve (resumen de lo que ha pasado).",
+    parametros={"accion": {"type": "string", "enum": ["me voy", "he vuelto"]}},
+    patrones=[r"(?P<accion>me voy|me ausento|modo ausente|me marcho|vuelvo (luego|enseguida|en un rato))",
+              r"(?P<accion>ya estoy aqui|he vuelto|estoy de vuelta|ya he vuelto|ya estoy)"],
+    categoria="contexto", ejemplos=["me voy", "ya estoy aquí"], prioridad=70,
+)
+def ausente(ctx, accion: str):
+    modo = ctx.servicios.get("ausente")
+    if modo is None:
+        from ..core.ausente import ModoAusente
+
+        modo = ctx.servicios["ausente"] = ModoAusente(ctx)
+    if accion.startswith(("ya", "he", "estoy")):
+        return modo.volver() or "Bienvenido. No ha pasado nada mientras no estabas."
+    modo.entrar(forzado=True)
+    return "Hasta luego. Te mando los avisos al móvil."

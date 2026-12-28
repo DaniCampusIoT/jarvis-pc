@@ -174,6 +174,18 @@ videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus inform
   mandarlo al móvil o abrirlo. Un número rojo indica avisos pendientes (temporizadores, recordatorios de la próxima hora,
   foco, vigilancias, notificaciones y correos sin leer); pasa el ratón por encima para verlos.
 
+### Telegram, modo ausente y ventanas
+
+- **Telegram**: además de texto, mándale **notas de voz** (se transcriben con Whisper en tu PC; necesita `ffmpeg`) y
+  **fotos**: «descríbela», «copia el texto», «guárdala» o una pregunta en el pie de foto. Si una orden genera un archivo
+  («captura de pantalla»), te llega al chat. «Estado del PC» incluye temperaturas, GPU y descargas en curso; «bloquea el
+  PC» y «apaga el PC» (con confirmación) también funcionan desde el móvil.
+- **Modo ausente**: si bloqueas el PC o no lo tocas en `ausente.minutos` (10), Jarvis no habla y los avisos van al
+  móvil (con `reenviar_avisos: ausente`, solo entonces). Al volver te resume lo que ha pasado. A mano: «me voy» / «ya estoy aquí».
+- **Ventanas**: «Firefox a la izquierda y VS Code a la derecha», «pon la terminal abajo», «Spotify arriba a la derecha»,
+  centro, tercios o pantalla completa. «Guarda la disposición trabajo» y «pon la disposición trabajo». En Linux necesita
+  `wmctrl` (`sudo apt install wmctrl`, X11).
+
 ### Actualizar Jarvis
 
 "Actualízate" (o "busca actualizaciones de Jarvis"), o en el menú de la burbuja o del icono de la

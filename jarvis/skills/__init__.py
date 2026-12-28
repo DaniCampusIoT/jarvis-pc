@@ -30,5 +30,6 @@ from . import (  # noqa: F401
     rutinas,
     sistema,
     tiempo,
+    ventanas,
     web,
 )
