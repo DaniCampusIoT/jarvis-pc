@@ -2247,3 +2247,20 @@ def test_automejora_propuestas_sin_ia(asistente):
     asistente.memoria.registrar_orden("voz", "hola", "chat_ia", {}, "ia", True)
     respuesta = asistente.procesar("qué mejorarías", hablar=False)
     assert "1. Que «precio de la luz hoy» funcione con una orden directa" in respuesta and "hola" not in respuesta
+
+
+def test_automejora_instala_pytest_si_falta(asistente, monkeypatch, tmp_path):
+    import subprocess
+
+    from jarvis.core.automejora import Automejora
+
+    (tmp_path / "requirements-dev.txt").write_text("pytest\n")
+    llamadas = []
+
+    def falso(orden, **k):
+        llamadas.append(orden[1:])
+        return subprocess.CompletedProcess(orden, 1 if orden[2] == "pytest" else 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", falso)
+    Automejora(asistente, raiz=tmp_path)._asegurar_pytest()
+    assert llamadas == [["-m", "pytest", "--version"], ["-m", "pip", "install", "-q", "-r", str(tmp_path / "requirements-dev.txt")]]
