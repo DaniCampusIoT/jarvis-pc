@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 _UNIDADES = {
     "cero": 0, "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
@@ -47,6 +47,40 @@ def parsear_duracion(texto: str) -> int | None:
         if m:  # número suelto → minutos
             total, encontrado = int(m.group(1)) * 60, True
     return total if encontrado and total > 0 else None
+
+
+_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+          "noviembre", "diciembre"]
+
+
+def parsear_dia_mes(texto: str) -> tuple[int, int] | None:
+    """(día, mes) de '14 de marzo', 'uno de mayo de 1990' o '14/3'."""
+    texto = palabras_a_numeros(re.sub(r"\bprimero\b", "1", texto.lower())).replace("setiembre", "septiembre")
+    m = re.search(rf"\b(\d{{1,2}}) de ({'|'.join(_MESES)})\b", texto)
+    if m:
+        dia, mes = int(m.group(1)), _MESES.index(m.group(2)) + 1
+    else:
+        m = re.search(r"(?<![\d/-])(\d{1,2})[/-](\d{1,2})(?!\d)", texto)
+        if not m:
+            return None
+        dia, mes = int(m.group(1)), int(m.group(2))
+    try:
+        date(2000, mes, dia)  # bisiesto: admite el 29 de febrero
+    except ValueError:
+        return None
+    return dia, mes
+
+
+def proximo_aniversario(dia: int, mes: int, hoy: date) -> date:
+    """Próxima vez que cae ese día (hoy incluido). El 29 de febrero pasa al 28 si el año no es bisiesto."""
+    def en(anio: int) -> date:
+        try:
+            return date(anio, mes, dia)
+        except ValueError:
+            return date(anio, 2, 28)
+
+    este = en(hoy.year)
+    return este if este >= hoy else en(hoy.year + 1)
 
 
 def parsear_momento(texto: str, ahora: datetime | None = None) -> datetime | None:

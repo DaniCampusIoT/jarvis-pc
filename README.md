@@ -39,7 +39,7 @@ con IA opcional, memoria persistente y aprendizaje de tus costumbres.
 | Web | "busca recetas de paella", "pon en YouTube lofi" (abre el primer vídeo), "abre github.com", "quién fue Cervantes" (Wikipedia), "qué tiempo hace en Madrid", "noticias" |
 | Tiempo | "temporizador de 10 minutos para la pasta" (varios a la vez), "cuánto queda", "recuérdame mañana a las 9 llamar a Ana", "qué recordatorios tengo" |
 | Productividad | "apunta comprar pilas", "añade tarea enviar el informe", "qué tareas tengo", "he terminado el informe", "escribe …" (teclea por ti), "lee el portapapeles" |
-| Memoria | "recuerda que mi equipo es el Betis", "qué sabes de mí", "qué suelo hacer", "qué podría automatizar", "qué atajos has aprendido" |
+| Memoria | "recuerda que mi equipo es el Betis", "mi cumpleaños es el 14 de marzo", "cuántos días faltan para mi cumpleaños", "qué sabes de mí", "qué suelo hacer", "qué podría automatizar", "qué atajos has aprendido" |
 | Rutinas | "modo trabajo", "automatiza noticias a las 8:30 entre semana", "recarga rutinas" |
 | Pantalla | "¿qué pone aquí?", "resume esta página", "tradúceme esta ventana", "explícame este error" |
 | Gmail | "¿tengo correos nuevos?", "léeme el último correo y resúmelo", "busca correos de Amazon", "contesta a Ana que el lunes me va bien", "archiva los de Glassdoor", "marca como leídos los de Amazon" |

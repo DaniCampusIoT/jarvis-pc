@@ -13,6 +13,7 @@ nada: avisa y lo deja como está.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -28,8 +29,9 @@ class Autoactualizador:
         self.ultima: dict = {}
 
     def _git(self, *args: str, timeout: float = 60) -> subprocess.CompletedProcess:
+        # LC_ALL=C: mensajes en inglés, que «actualizar» interpreta, sea cual sea el idioma del sistema.
         return subprocess.run(["git", "-C", str(self.raiz), *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+                              stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
 
     def disponible(self) -> bool:
         return (self.raiz / ".git").exists() and not getattr(sys, "frozen", False)
@@ -115,8 +117,6 @@ def lanzar(asistente, avisar_si_no_hay: bool = True) -> bool:
 
 def reiniciar_proceso() -> None:
     """Sustituye este proceso por un Jarvis nuevo con los mismos argumentos (los sockets se cierran solos)."""
-    import os
-
     logging.info("Reiniciando Jarvis…")
     os.chdir(BASE_DIR)
     os.execv(sys.executable, [sys.executable, "-m", "jarvis", *sys.argv[1:]])

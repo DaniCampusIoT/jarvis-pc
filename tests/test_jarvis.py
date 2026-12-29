@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -12,7 +12,7 @@ from jarvis.core.asistente import Asistente
 from jarvis.core.comandos import REGISTRO, normalizar
 from jarvis.core.memoria import Memoria
 from jarvis.core.planificador import Planificador
-from jarvis.core.tiempo import parsear_duracion, parsear_momento
+from jarvis.core.tiempo import parsear_dia_mes, parsear_duracion, parsear_momento, proximo_aniversario
 from jarvis.ia.habitos import Habitos
 from jarvis.settings import DEFAULTS, Ajustes
 
@@ -105,6 +105,45 @@ def asistente(tmp_path):
     a.servicios["planificador"] = Planificador(a)
     a.dichos = dichos
     return a
+
+
+def test_fechas_de_cumpleanos():
+    for texto in ("14 de marzo", "catorce de marzo de 1990", "14/3", "14-03-1990"):
+        assert parsear_dia_mes(texto) == (14, 3), texto
+    assert parsear_dia_mes("primero de mayo") == (1, 5)
+    assert parsear_dia_mes("treinta y uno de diciembre") == (31, 12)
+    assert parsear_dia_mes("31 de febrero") is None and parsear_dia_mes("pronto") is None
+
+    hoy = date(2026, 12, 29)
+    assert proximo_aniversario(29, 12, hoy) == hoy
+    assert proximo_aniversario(28, 12, hoy) == date(2027, 12, 28)
+    assert proximo_aniversario(29, 2, hoy) == date(2027, 2, 28)
+    assert proximo_aniversario(29, 2, date(2028, 1, 1)) == date(2028, 2, 29)
+
+
+def test_dias_para_mi_cumpleanos(asistente, monkeypatch):
+    from jarvis.skills import memoria as skill
+
+    class Hoy(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 29)
+
+    monkeypatch.setattr(skill, "date", Hoy)
+    pregunta = "¿Cuántos días faltan para mi cumpleaños?"
+    asistente.procesar("recuerda que el cumpleaños de Ana es el 2 de enero")
+    assert "No sé cuándo" in asistente.procesar(pregunta)
+
+    asistente.procesar("recuerda que mi cumpleaños es el 30 de diciembre")
+    assert "Falta 1 día" in asistente.procesar(pregunta)
+    # una fecha nueva sustituye a la anterior; una imposible, no
+    assert "Faltan 75 días" in asistente.procesar("Mi cumpleaños es el 14 de marzo")
+    assert "No he entendido" in asistente.procesar("mi cumpleaños es el 31 de febrero")
+    assert asistente.procesar("cuánto falta para mi cumple") == "Faltan 75 días para tu cumpleaños: es el domingo 14 de marzo."
+    assert sum("mi cumpleaños" in h for h in asistente.memoria.hechos()) == 1
+
+    asistente.procesar("mi cumpleaños es el 29/12")
+    assert "Feliz cumpleaños" in asistente.procesar("cuándo es mi cumpleaños")
 
 
 def test_confirmacion_peligrosa(asistente, monkeypatch):
