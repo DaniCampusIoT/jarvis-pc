@@ -2191,3 +2191,59 @@ def test_respuesta_a_una_pregunta_de_la_ia_va_a_la_ia(asistente, monkeypatch):
     asistente._pregunta_ia = (__import__("time").monotonic(), "consola")
     asistente.procesar("para de hablar", hablar=False)
     assert recibido == []  # las urgentes sí pasan
+
+
+def test_automejora_programa_prueba_y_aplica(asistente, monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    from jarvis.core.automejora import Automejora
+
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "tests" / "test_base.py").write_text("def test_base():\n    assert True\n")
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a],  # noqa: E731
+                                    capture_output=True, text=True, check=True)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "inicio")
+
+    agente = tmp_path / "agente.py"
+    agente.write_text(
+        "import json, pathlib, sys\n"
+        "pathlib.Path('saludo.py').write_text('def saludo():\\n    return \"hola\"\\n')\n"
+        "ok = 'falla' not in sys.argv[2]\n"
+        "pathlib.Path('tests/test_saludo.py').write_text('from saludo import saludo\\n\\ndef test_saludo():\\n    assert saludo() == '"
+        " + repr('hola' if ok else 'adios') + '\\n')\n"
+        "print(json.dumps({'result': 'He añadido saludo().', 'is_error': False}))\n")
+    asistente.aj.datos["automejora"] = {"comando": [sys.executable, str(agente)], "subir": False}
+    avisos = []
+    monkeypatch.setattr(asistente, "notificar", lambda t, titulo="", hablar=True: avisos.append(t))
+    m = asistente.servicios["automejora"] = Automejora(asistente, raiz=repo)
+
+    # sin IA: la IA no puede lanzarla por su cuenta
+    assert not asistente.registro.obtener("mejora_jarvis").para_ia
+
+    # pruebas que fallan → no se aplica nada
+    m.empezar("una mejora que falla", en_segundo_plano=False)
+    assert m.estado == "fallida" and "pruebas fallan" in avisos[-1] and not (repo / "saludo.py").exists()
+    assert "jarvis/mejora" not in git("branch").stdout
+
+    # camino bueno
+    m.estado = "libre"
+    m.empezar("que sepa saludar", en_segundo_plano=False)
+    assert m.estado == "lista" and "Cambia 2 archivos" in avisos[-1] and "pruebas pasan" in avisos[-1]
+    assert not (repo / "saludo.py").exists()  # aún no aplicada: el Jarvis en marcha no se toca
+    assert "en una copia" not in asistente.procesar("cómo va la mejora", hablar=False)
+    respuesta = m.aplicar(reiniciar_en=0)
+    assert respuesta.startswith("Aplicada «que sepa saludar».") and (repo / "saludo.py").exists()
+    assert asistente.reiniciar and "Automejora: que sepa saludar" in git("log", "-1", "--format=%s").stdout
+    assert "jarvis/mejora" not in git("branch").stdout and m.estado == "libre"
+
+
+def test_automejora_propuestas_sin_ia(asistente):
+    for _ in range(3):
+        asistente.memoria.registrar_orden("voz", "precio de la luz hoy", "chat_ia", {}, "ia", True)
+    asistente.memoria.registrar_orden("voz", "hola", "chat_ia", {}, "ia", True)
+    respuesta = asistente.procesar("qué mejorarías", hablar=False)
+    assert "1. Que «precio de la luz hoy» funcione con una orden directa" in respuesta and "hola" not in respuesta
