@@ -114,7 +114,20 @@ class Automejora:
         self._limpiar()
         self._avisar(texto)
 
+    def _asegurar_pytest(self) -> None:
+        """Las pruebas son la red de seguridad: si falta pytest (requirements-dev.txt), lo instala."""
+        ver = subprocess.run([sys.executable, "-m", "pytest", "--version"], capture_output=True, text=True, timeout=60)
+        if ver.returncode == 0:
+            return
+        dev = self.raiz / "requirements-dev.txt"
+        orden = ["-r", str(dev)] if dev.exists() else ["pytest"]
+        logging.info("Automejora: instalando las herramientas de pruebas")
+        p = subprocess.run([sys.executable, "-m", "pip", "install", "-q", *orden], capture_output=True, text=True, timeout=600)
+        if p.returncode != 0:
+            raise RuntimeError(f"no puedo instalar pytest para probar la mejora. Instálalo con: {sys.executable} -m pip install pytest")
+
     def _programar(self) -> None:
+        self._asegurar_pytest()
         marca = time.strftime("%Y%m%d-%H%M%S")
         self.rama = f"jarvis/mejora-{marca}"
         self.carpeta = Path(self.a.aj.ruta("datos")) / "automejora" / marca

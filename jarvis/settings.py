@@ -172,6 +172,7 @@ DEFAULTS: dict[str, Any] = {
     "foco": {"minutos": 50, "cerrar_pestanas": False, "musica": "pon música para concentrarse", "distracciones": []},
     # Modo ausente: PC bloqueado o sin tocar N minutos → sin voz y avisos solo al móvil; resumen al volver.
     "ausente": {"activado": True, "minutos": 10},
+    "dependencias": {"autoinstalar": True},
     "automejora": {"comando": ["claude"], "minutos": 30, "max_turnos": 60, "subir": True},
     "avatar": {"activado": True, "tamano": 1.0, "mostrar_respuestas": False},
     "panel": {"activado": True},

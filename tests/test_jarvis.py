@@ -2247,3 +2247,60 @@ def test_automejora_propuestas_sin_ia(asistente):
     asistente.memoria.registrar_orden("voz", "hola", "chat_ia", {}, "ia", True)
     respuesta = asistente.procesar("qué mejorarías", hablar=False)
     assert "1. Que «precio de la luz hoy» funcione con una orden directa" in respuesta and "hola" not in respuesta
+
+
+def test_automejora_instala_pytest_si_falta(asistente, monkeypatch, tmp_path):
+    import subprocess
+
+    from jarvis.core.automejora import Automejora
+
+    (tmp_path / "requirements-dev.txt").write_text("pytest\n")
+    llamadas = []
+
+    def falso(orden, **k):
+        llamadas.append(orden[1:])
+        return subprocess.CompletedProcess(orden, 1 if orden[2] == "pytest" else 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", falso)
+    Automejora(asistente, raiz=tmp_path)._asegurar_pytest()
+    assert llamadas == [["-m", "pytest", "--version"], ["-m", "pip", "install", "-q", "-r", str(tmp_path / "requirements-dev.txt")]]
+
+
+def test_instala_lo_que_falta_y_repite(asistente, monkeypatch):
+    from jarvis.core import dependencias
+    from jarvis.core.comandos import Comando, Resultado
+
+    instalados, avisos = [], []
+    monkeypatch.setattr(dependencias, "_intentados", set())
+    monkeypatch.setattr(dependencias, "_sistema", lambda n: instalados.append(("sistema", n)) or True)
+    monkeypatch.setattr(dependencias, "_pip", lambda p: instalados.append(("pip", p)) or True)
+    monkeypatch.setattr(dependencias.shutil, "which", lambda n: None)
+    monkeypatch.setattr(asistente, "notificar", lambda t, titulo="", hablar=True: avisos.append(t))
+
+    veces = {"n": 0}
+
+    def ventanas(ctx):
+        veces["n"] += 1
+        return "Colocado." if veces["n"] > 1 else Resultado("Para colocar ventanas instala wmctrl: sudo apt install wmctrl", ok=False)
+
+    def con_modulo(ctx):
+        veces["n"] += 1
+        if veces["n"] == 1:
+            raise ModuleNotFoundError("No module named 'cv2'", name="cv2")
+        return "Hecho."
+
+    for funcion, esperado in ((ventanas, ("sistema", "wmctrl")), (con_modulo, ("pip", "opencv-python"))):
+        veces["n"], instalados[:] = 0, []
+        cmd = Comando("prueba_dep", funcion, "x", [], {}, [])
+        assert asistente.ejecutar_comando(cmd, {}).ok and instalados == [esperado] and veces["n"] == 2
+    assert "wmctrl" in avisos[0] and "opencv-python" in avisos[1]
+
+    # lo que no es una dependencia de Jarvis no se instala
+    assert dependencias.detectar("instala el programa que quieras") is None
+    assert "paquete-raro-xyz" not in dependencias._permitidos_pip() and "pytest" in dependencias._permitidos_pip()
+    # y si no se puede instalar, no insiste en cada orden
+    veces["n"] = 0
+    monkeypatch.setattr(dependencias, "_sistema", lambda n: False)
+    cmd = Comando("prueba_dep2", lambda ctx: Resultado("instala xdotool: sudo apt install xdotool", ok=False), "x", [], {}, [])
+    assert not asistente.ejecutar_comando(cmd, {}).ok and not asistente.ejecutar_comando(cmd, {}).ok
+    assert sum("xdotool" in a for a in avisos) == 1
