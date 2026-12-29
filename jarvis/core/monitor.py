@@ -33,7 +33,7 @@ class ReglaEvento:
     app: str = ""
     umbral: int = 20
     nombre: str = ""
-    ultima: float = field(default=0.0)
+    ultima: float = field(default=float("-inf"))  # nunca: monotonic() puede empezar cerca de 0 al arrancar
 
 
 class Monitor:

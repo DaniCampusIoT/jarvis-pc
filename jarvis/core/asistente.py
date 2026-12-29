@@ -248,17 +248,35 @@ class Asistente:
             if desde_ia:
                 mensaje = "Pendiente de confirmación del usuario: " + mensaje
             return Resultado(mensaje, datos={"pendiente": True})
-        try:
-            res = cmd.ejecutar(self, **args)
-        except Exception as error:
-            logging.exception("Error ejecutando %s", cmd.nombre)
-            res = Resultado(f"No he podido completar {cmd.nombre.replace('_', ' ')}: {error}", ok=False)
+        res = self._ejecutar_instalando(cmd, args)
         if res.confirmar is not None:
             mensaje = self.pedir_confirmacion(res.texto, res.confirmar, cmd.nombre, args,
                                               sensible=bool(res.datos.get("sensible")))
             if desde_ia:
                 mensaje = "Pendiente de confirmación del usuario: " + mensaje
             res = Resultado(mensaje, datos={"pendiente": True})
+        return res
+
+    def _ejecutar_instalando(self, cmd: Comando, args: dict) -> Resultado:
+        """Ejecuta la orden; si falla porque falta un módulo o un programa, lo instala solo y la repite una vez."""
+        from . import dependencias
+
+        for intento in range(2):
+            falta = None
+            try:
+                res = cmd.ejecutar(self, **args)
+                if not res.ok:
+                    falta = dependencias.detectar(res.texto)
+            except Exception as error:
+                falta = dependencias.falta_de_error(error)
+                if falta is None or intento:
+                    logging.exception("Error ejecutando %s", cmd.nombre)
+                res = Resultado(f"No he podido completar {cmd.nombre.replace('_', ' ')}: {error}", ok=False)
+            if falta is None or intento or not self.aj.get("dependencias.autoinstalar", True):
+                return res
+            if not dependencias.instalar(falta, lambda t: self.notificar(t, "Jarvis", hablar=False)):
+                return res
+            logging.info("Repito %s tras instalar %s", cmd.nombre, falta[1])
         return res
 
     def _herramienta_ia(self, nombre: str, args: dict) -> str:

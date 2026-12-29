@@ -186,6 +186,14 @@ videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus inform
   centro, tercios o pantalla completa. «Guarda la disposición trabajo» y «pon la disposición trabajo». En Linux necesita
   `wmctrl` (`sudo apt install wmctrl`, X11).
 
+### Instala solo lo que le falta
+
+Si una orden falla porque falta un módulo de Python o un programa (wmctrl, ffmpeg, playerctl, xdotool…), Jarvis
+lo instala, te avisa y repite la orden. Los módulos van con pip en su propio entorno; los programas, con
+apt/dnf/pacman (si hace falta contraseña, la pide la ventana del sistema) o winget en Windows. Solo instala lo que
+está en sus `requirements*.txt` o en su lista de programas conocidos, y si no puede, no insiste en cada orden.
+Para desactivarlo: `dependencias.autoinstalar: false`.
+
 ### Jarvis se mejora a sí mismo
 
 - «**Quiero que aprendas a** decirme el precio de la luz», «**mejórate:** …», «**programa una función para** …».
