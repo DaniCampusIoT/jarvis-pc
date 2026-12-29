@@ -186,6 +186,22 @@ videollamadas a un clic); en **Encargos** lanzas tareas largas y lees sus inform
   centro, tercios o pantalla completa. «Guarda la disposición trabajo» y «pon la disposición trabajo». En Linux necesita
   `wmctrl` (`sudo apt install wmctrl`, X11).
 
+### Jarvis se mejora a sí mismo
+
+- «**Quiero que aprendas a** decirme el precio de la luz», «**mejórate:** …», «**programa una función para** …».
+- «**¿Qué mejorarías?**» → propuestas sacadas de su propio historial (lo que acabó muchas veces en la IA, las órdenes
+  que fallan), sin gastar IA. Luego «haz la mejora 2».
+- Programa en una **copia aparte** (rama y `git worktree` en `data/automejora/`) con **Claude Code** en modo no
+  interactivo, con permisos limitados: leer y editar esa copia, consultar documentación y pasar las pruebas. El
+  Jarvis que está funcionando no se toca.
+- Al terminar, **pasa él mismo las pruebas**: si fallan, no aplica nada. Si pasan, te avisa (también por Telegram) con
+  lo que ha hecho y cuántos archivos cambia.
+- «**Aplica la mejora**» → la integra, instala dependencias nuevas, la sube a GitHub (`automejora.subir`) y se
+  reinicia. «**Descarta la mejora**» la borra. «¿Cómo va la mejora?» te dice en qué está.
+- Requisito: Claude Code instalado y con la sesión iniciada en el PC (`claude` en el PATH). Otro agente se puede
+  poner en `automejora.comando`. La IA nunca lanza una automejora por su cuenta: solo cuando se lo pides tú.
+- Programar gasta tokens de tu cuenta de Claude: úsalo para mejoras que merezcan la pena.
+
 ### Menú del bot de Telegram
 
 Escribe `/menu` (o toca el botón fijo «🏠 Menú») y tendrás botones con submenús:

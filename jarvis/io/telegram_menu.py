@@ -34,7 +34,8 @@ ORDENES = {
     "encendido": "me he dejado algo encendido", "casa": "estado de la casa",
     "actualizar": "busca actualizaciones de jarvis", "estado_ia": "estado de la ia", "gasto": "cuánto llevo gastado en ia",
     "ausente": "me voy", "vuelvo": "ya estoy aquí", "foco": "modo foco 25 minutos", "fin_foco": "termina el modo foco",
-    "stats_foco": "estadísticas de foco", "descargas": "ordena mis descargas", "copia": "haz una copia de seguridad",
+    "stats_foco": "estadísticas de foco", "mejoras": "qué mejorarías", "estado_mejora": "cómo va la mejora",
+    "aplicar_mejora": "!aplica la mejora", "descartar_mejora": "descarta la mejora", "descargas": "ordena mis descargas", "copia": "haz una copia de seguridad",
 }
 
 MENUS = {
@@ -83,6 +84,8 @@ MENUS = {
         [("🎯 Foco 25′", "o:foco"), ("🏁 Fin foco", "o:fin_foco"), ("📈 Mi foco", "o:stats_foco")],
         [("🧠 Estado IA", "o:estado_ia"), ("💸 Gasto IA", "o:gasto")],
         [("🔄 Buscar actualizaciones", "o:actualizar")],
+        [("🛠 ¿Qué mejorarías?", "o:mejoras"), ("⏳ ¿Cómo va la mejora?", "o:estado_mejora")],
+        [("✅ Aplicar mejora", "o:aplicar_mejora"), ("🗑 Descartar mejora", "o:descartar_mejora")],
         [("⬅️ Volver", "m:inicio")]]),
 }
 

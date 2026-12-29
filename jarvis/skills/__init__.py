@@ -30,6 +30,7 @@ from . import (  # noqa: F401
     rutinas,
     sistema,
     tiempo,
+    automejora,
     spotify,
     ventanas,
     web,
